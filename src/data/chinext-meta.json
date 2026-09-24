@@ -1,11 +1,18 @@
 {
   "id": "chinext",
   "symbol": "0.399006",
-  "provider": "eastmoney",
   "name": "创业板指",
-  "source": "东方财富 push2his（klt=101 日线，fqt=1 前复权）",
-  "fetchedAt": "2026-09-22T13:51:04.633Z",
-  "firstDate": "20100601",
-  "lastDate": "20260922",
-  "tradingDays": 3963
+  "source": "腾讯行情（sz399006）",
+  "via": "tencent",
+  "providers": [
+    "tencent",
+    "eastmoney",
+    "cnindex",
+    "sina"
+  ],
+  "fetchedAt": "2026-09-24T04:30:12.385Z",
+  "firstDate": 20100601,
+  "lastDate": 20260922,
+  "tradingDays": 3963,
+  "note": "本快照按 20260922 截断（保留历史修正、样本窗口不变，保证水位标定不漂）；源取到的更新数据等重标定后再刷"
 }

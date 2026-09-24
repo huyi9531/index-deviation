@@ -1,11 +1,16 @@
 {
   "id": "hstech",
   "symbol": "124.HSTECH",
-  "provider": "eastmoney",
-  "name": "恒生科技指数",
-  "source": "东方财富 push2his（klt=101 日线，fqt=1 前复权）",
-  "fetchedAt": "2026-09-22T13:51:07.384Z",
-  "firstDate": "20141231",
-  "lastDate": "20260922",
-  "tradingDays": 2885
+  "name": "恒生科技",
+  "source": "腾讯行情（hkHSTECH）",
+  "via": "tencent",
+  "providers": [
+    "tencent",
+    "eastmoney"
+  ],
+  "fetchedAt": "2026-09-24T04:32:38.671Z",
+  "firstDate": 20141231,
+  "lastDate": 20260922,
+  "tradingDays": 2886,
+  "note": "本快照按 20260922 截断（保留历史修正、样本窗口不变，保证水位标定不漂）；源取到的更新数据等重标定后再刷"
 }

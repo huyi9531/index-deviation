@@ -125,14 +125,19 @@ export async function fetchTencent(def: IndexDef, o: FetchOptions): Promise<Fetc
         rows.push(...(await tencentPage(host, sym, `${sym},day,,,${Math.min(want, 640)},qfq`)))
       }
       const minBars = o.full ? 1000 : 10
-      if (rows.length < minBars) {
-        console.error(`[tencent] ${host} 只拿到 ${rows.length} 根（${def.id}，需要 ≥${minBars}）`)
+      // 按日期去重：按年分页时窗口会重叠（腾讯对区间外的数据也回吐），
+      // 不去重会把同一根 K 线写多遍 —— 2026-09-24 实测 hs300 被撑到 14165 根（真实 5279）。
+      // 同一天出现多次时取最后一次的值。
+      const byDate = new Map<string, number>()
+      for (const [d, c] of rows) byDate.set(d, c)
+      const dates = [...byDate.keys()].sort()
+      if (dates.length < minBars) {
+        console.error(`[tencent] ${host} 只拿到 ${dates.length} 根（${def.id}，需要 ≥${minBars}）`)
         continue
       }
-      rows.sort((a, b) => a[0].localeCompare(b[0]))
       return {
-        dates: rows.map(([d]) => Number(d.replace(/-/g, ''))),
-        closes: rows.map(([, c]) => c),
+        dates: dates.map((d) => Number(d.replace(/-/g, ''))),
+        closes: dates.map((d) => byDate.get(d) as number),
         label: `腾讯行情（${sym}）`,
       }
     } catch (e) {
@@ -148,8 +153,12 @@ async function tencentPage(host: string, sym: string, param: string): Promise<[s
   const text = await getText(url, 'https://gu.qq.com/')
   const start = text.indexOf('{')
   if (start < 0) throw new Error(`响应不含 JSON：${text.slice(0, 60)}`)
-  const json = JSON.parse(text.slice(start)) as {
-    data?: Record<string, { qfqday?: string[][]; day?: string[][] }>
+  let json: { data?: Record<string, { qfqday?: string[][]; day?: string[][] }> }
+  try {
+    json = JSON.parse(text.slice(start))
+  } catch {
+    // 不静默：补上下文抛出，调用方（fetchTencent 的 host 循环）会换下一个 host
+    throw new Error(`响应不是合法 JSON：${text.slice(start, start + 80).replace(/\s+/g, ' ')}`)
   }
   const node = json?.data?.[sym]
   const klines = node?.qfqday ?? node?.day ?? []

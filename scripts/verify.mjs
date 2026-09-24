@@ -281,6 +281,7 @@ const today = (() => {
 let failed = 0
 let strict = 0
 let loose = 0
+let skipped = 0
 for (const r of results) {
   let state
   try {
@@ -296,8 +297,17 @@ for (const r of results) {
   }
 
   if (state.date !== r.lastDate) {
-    failed += 1
-    console.log(`  ${r.id.padEnd(9)} FAIL  日期不一致：本地 ${r.lastDate} ≠ 接口 ${state.date}`)
+    // 样本窗口不同 → 统计量本来就没法逐位比（它们都依赖样本）。这属于「快照过期」，
+    // 是日常状态（盘中实时值 vs 快照、或还没重跑 seed），**不是**计算错误 ——
+    // 混成 FAIL 会让这个脚本长期红着，真回归反而看不见
+    //（2026-09-24 实测：快照截断后 10 个全 FAIL，全是这一类）。
+    // 所以单独归为 SKIP 并直接给修法。
+    skipped += 1
+    const dir = r.lastDate < state.date ? `快照比接口旧` : `快照比接口新`
+    console.log(
+      `  ${r.id.padEnd(9)} SKIP  ${dir}（${r.lastDate} → ${state.date}）—— 样本窗口不同，` +
+        `先跑 node scripts/build-seed.mjs ${r.id} 再对拍`,
+    )
     continue
   }
 
@@ -329,11 +339,20 @@ for (const r of results) {
   }
 }
 
-console.log(
-  failed === 0
-    ? `\n全部 ${INDICES.length} 个指数一致 ✓  逐位精确 ${strict} 个，盘中容差 ${loose} 个\n`
-    : `\n${failed} 个指数对拍失败 ✗\n`,
-)
+// 全部跳过 = 本次什么都没验证，不能报成功（「无法验证就明说没验什么」）
+if (skipped === results.length && results.length > 0) {
+  console.log(
+    `\n✗ 全部 ${results.length} 个指数都因「快照与接口样本窗口不同」跳过 —— 本次没有验证任何东西。先跑 node scripts/build-seed.mjs 刷新快照后重跑。\n`,
+  )
+  process.exitCode = 1
+} else {
+  console.log(
+    failed === 0
+      ? `\n对拍通过 ✓  逐位精确 ${strict} 个，盘中容差 ${loose} 个${skipped ? `，样本窗口不同跳过 ${skipped} 个（先刷新快照）` : ''}\n`
+      : `\n${failed} 个指数对拍失败 ✗${skipped ? `（另有 ${skipped} 个因快照过期跳过）` : ''}\n`,
+  )
+  if (failed > 0) process.exitCode = 1
+}
 // 用 exitCode 而不是 process.exit()：对拍会依次发若干个 fetch，
 // undici 的保活连接在 process.exit() 的硬退出路径上会撞到 libuv 的
 // `!(handle->flags & UV_HANDLE_CLOSING)` 断言（Windows + Node 25 实测），

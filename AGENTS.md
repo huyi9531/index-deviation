@@ -28,7 +28,9 @@ src/
     queries.ts          载荷拼装（同构）+ activeErasFor / buildOverviewRow
     search.ts           各路由共享的 zod 搜索参数定义
     service.ts          serverFn 层：缓存 + CACHE_VERSION + alertState
-    source.server.ts    取数（fetchYahoo/fetchEastmoney 按派发）+ 四级兜底（内存 → 平台缓存 → KV → 内置快照）
+    providers.server.ts 各源取数（腾讯 / 东财 / 中证官网 / 国证官网 / 新浪 / Yahoo，server-only），
+                        每源一个 fetcher、失败返回 null 不抛错，解析坑见架构第 9 条
+    source.server.ts    编排：轮换 + 节流/冷却 + 合并校验 + 四级兜底（内存 → 平台缓存 → KV → 内置快照）
   lib/format.ts         数字/日期/百分比/超额格式化（fmtExcess 等）—— 注意在 lib/ 下，不在 lib/indices/
   routes/               文件路由：/ 总览、/i/$indexId 详情、/stats/$indexId 历史证据、
                         /method 说明、/api/$indexId JSON（indexId 可为 all）
@@ -62,6 +64,7 @@ notify/                 ★ 独立的触发通知 worker（不属于站点构建
 | `node .smoke/calibrate.mjs` | 行动水位标定（**只读**，不写 registry）：默认出报告，`--check` 与 registry 对拍，`--grade-current` 给现有值定级，`--scenarios` 换门槛看剩多少格 |
 | `node .smoke/contrast.mjs` | 「偏离度 vs 等频纯跌幅」对照表（`/method` 的 03.5 小节由它生成，改数据后重跑并更新那张静态表） |
 | `node .smoke/check-calendar.mjs` | 「哪根 K 线算收盘了」的纯函数自检（**离线**，19 条断言，毫秒级） |
+| `node .smoke/check-sources.mjs` | 数据源自检（**联网**，60 条断言）：覆盖矩阵 + 跨源数值一致性 + 占位行过滤 + 合并校验；`SKIP_SLOW=1` 只跑纯函数部分 |
 | `node .smoke/notify-check.mjs` | 通知 worker 状态机自检（**全程离线**，十五场景断言，约 90s） |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 
@@ -140,8 +143,8 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
    | 位置 | 缓存的东西 | 什么时候递增 |
    | --- | --- | --- |
-   | `service.ts` 的 `CACHE_VERSION`（现值 13） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
-   | `source.server.ts` 的 `payload/vN`（现值 v11） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
+   | `service.ts` 的 `CACHE_VERSION`（现值 14） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
+   | `source.server.ts` 的 `payload/vN`（现值 v12） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
    | `source.server.ts` 的 `daily-vN`（现值 v3） | Cache API 里的**原始 CSV 数据** | **只有 DailyData 结构或数据口径变了才动** |
 
    漏掉前两个，TTL 20 分钟内旧 payload 会一直被命中，表现为「修复没生效」。
@@ -225,33 +228,43 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    `EraId` 目前是全局联合类型（尚无跨市场共用的分段名）。新增分段要同步三处：
    `types.ts` 的 `ALL_ERA_IDS`、`search.ts` 的 `eraParam`、`service.ts` 的 `ERA`。
 
-9. **双数据源，但按指数派发、不是按市场派发**。注册表 `provider` 字段决定：
-   Yahoo `chart` API 跑美股（标普 `^GSPC`、纳指100 `^NDX`）与**日经225（`^N225`）**；
-   东方财富 `push2his` 跑 A 股 5 个与**港股 2 个**（`parts[2]` 才是收盘价，限流严重，
-   已有重试 + 间隔，新增标的直接复用 `fetchEastmoney`）。
+9. **多源轮换，按指数逐个派发**（2026-09-24 起）。注册表 `providers: ProviderId[]` 决定
+   每个指数的轮换顺序，取第一个通过连续性校验的源；全部失败才回落 KV / 内置快照：
 
-   为什么是这个分工（两边都是被数据可得性逼出来的，别想当然地「一市场一源」）：
-   Yahoo 对恒生科技指数只有 1 根 K 线（`HSTECH.HK` / `^HSTECH` 都没历史），
-   所以港股只能走东财；反过来东财压根没有日经225（`100.N225` / `100.NIKKEI`
-   在三个 push2his host 上均返回空 data），而 Yahoo 的 `^N225` 自 1965 年起有 15170 根。
-   恒生指数两边都有（Yahoo 自 1987、东财自 1990），选东财只为同市场同源便于对照。
+   - **腾讯行情**（主源，A 股 + 港股）：唯一「CF 边缘可达 **且**带盘中实时价」的免费源。
+     两个 host：`proxy.finance.qq.com`（主，对机房 IP 友好）/ `web.ifzq.gtimg.cn`
+     （备，A 股路径对机房 IP 有 JS 反爬、边缘实测 501）。两个坑：`endDate` 必须填
+     **今天**才给盘中那根（填未来日期只回已收盘的）；单次上限 641 根，全历史按年分页、
+     窗口会重叠 → **必须按日期去重**（不去重 hs300 会被撑到 14165 根，真实 5279）。
+   - **东方财富**（备源，A 股 + 港股）：带实时价，但 kline 路径**按路径封 IP**
+     （2026-09-24 实测：CF 边缘三个 host 全 520，本机住宅 IP 连打后也被掐，同 host 的
+     `/trends2/get` 却是 200）。所以只当备源；host 列表逐个试，**全失败时用
+     `console.error` 留痕**（不要改回静默 return，observability 靠它）。
+   - **中证指数官网 / 国证指数官网**（兜底，A 股）：编制方自己（沪深300 / 中证A500 /
+     中证500 / 科创50 是中证指数公司，创业板指是国证指数），权威、边缘可达、免费，
+     但**只有收盘后**才有当天数据 → 只能兜底不能当主源。两个坑：会给「请求起始日」塞一条
+     OHLC 全 null、close=1000 的**占位行**（不滤掉会把 1000 当点位存进序列）；国证的日期
+     要 `YYYY-MM-DD`、返回**倒序**。中证有 WAF：本机连打约 10 次即 403（低频单发没事）。
+   - **新浪财经**（第四家独立公司，A 股）：1023 根上限、收盘后口径；JSON key **不带引号**。
+   - **Yahoo**（美股 2 个 + 日经225 + 恒生指数的末位备源）：一直稳定。
 
-   ⚠️ **A 股取数据的 host 是列表，不是官网域名**（`EASTMONEY_KLINE_HOSTS`）。
-   2026-09-16 实测：从 Cloudflare 边缘打 `push2his.eastmoney.com` 的
-   `/api/qt/stock/kline/get` **100% 返回 520**（带不带 UA/Referer、http/https 都一样；
-   同 host 的 `/trends2/get` 却是 200 → 是东财 WAF 按路径拦了机房 IP）。
-   当时的表象：A 股 5 个指数线上全挂「快照」标签、KV 里一条 A 股记录都没有
-   （KV 只在抓取成功时才写），因为那一层是 `catch { return null }` 静默失败 + 没有日志，
-   只能靠临时探针 worker 才定位到。所以：①host 列表按可用性排序、逐个试；
-   ②**三个 host 全失败时用 `console.error` 留痕**（不要改回静默 return，observability 靠它）。
-   编号集群节点（`1./2.push2his`）是独立源站集群，实测 5 个 A 股指数全量历史都能拿到，
-   与官网域名数据一致；官网域名留作最后兜底。`scripts/build-seed.mjs`（本地跑）
-   仍用官网域名 —— 住宅 IP 没这个限制，两边不必强行统一。
+   为什么是这个分工（被数据可得性逼出来的，别想当然地「一市场一源」）：Yahoo 对 A 股指数
+   「有代码无历史」、对恒生科技只有 1 根 K 线；东财没有日经225（`100.N225` / `100.NIKKEI`
+   在三个 push2his host 上均返回空 data）；而**单点依赖东财，在它被封时会让 A 股/港股
+   7 个标的集体退到兜底**（2026-09-24 上午就是这个形状，且当时兜底里还是盘中价）。
 
-   另一处不对称：`build-seed.mjs` 的东财兜底源（新浪 K 线）**只对 A 股有效**。
-   `sinaSymbol()` 对 `100.` / `124.` 开头的港股 secid 返回 `null`，
-   调用方直接抛原始错误 —— 不拦的话会拼出 `szHSI` 这种代码，
-   只是拿到空数组 + 白白多等一轮重试，还报出误导性的错误信息。
+   ⚠️ 编排层三道闸门（`source.server.ts` 的 `fetchLive`），缺一不可：
+   ①**失败冷却 5 分钟**（`sourceHealth`）：被限流的源越捶封禁越续期，让它歇 5 分钟；
+   ②**同一源最多 1 笔在途 + 相邻 ≥1.2s**（`withSourceSlot` 串行队列）：并发突发正是被限流的
+   形状，而 `loadDaily` 是 10 个指数并发的。槽位必须**同步预留** —— 「读 lastCall → sleep →
+   写」的写法在同一 tick 里会被并发者读到同一个值、一起出发，节流形同虚设（实测踩过）；
+   只预留槽位也不够（慢请求未返回时下一笔已出发），所以还要串队列。
+   ③**连续性校验**（`series.ts` 的 `mergeRecentBars`）：各源只给「最近一段」（新浪 1023 根、
+   腾讯单次 641 根），与本地全历史合并前要核对重叠日期（≥3 根、相对误差 <1e-5；
+   两边各自的末根不参与校验 —— 可能是盘中价），对不上就拒源换下一个，防止某个源悄悄改
+   口径把序列污染。跨源一致性由 `.smoke/check-sources.mjs` 常驻断言（实测最大相对误差
+   3.2e-6；2026-09-24 用官方源仲裁过旧快照的几处历史错误，如恒生指数 2011-12-01
+   收盘应为 19002.30、旧数据记成 18002.25）。
 
 10. **dev 与 build 互斥**。dev server 运行时跑 `vite build` 会争抢
     `routeTree.gen.ts`（"modified by another process"），且路由增删后 dev 会一直
@@ -352,7 +365,7 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 15. **触发通知是独立的 Cron worker，不是站点的一部分**。`notify/`（`index.ts` +
     `wrangler.jsonc`）跑在自己的 worker `index-deviation-notify` 上，每工作日
-    UTC 02:00 与 07:00（北京 10:00 与 15:00）各读一次 `/api/all`，
+    UTC 02:00 与 07:20（北京 10:00 与 15:20）各读一次 `/api/all`，
     **只在触发状态发生变化时**推送到微信。
 
     为什么必须独立：站点 worker 的 `main` 是 `@tanstack/react-start/server-entry`
@@ -407,7 +420,8 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    并同步 `IndexId` 联合类型；
 2. `src/data/<id>-daily.csv` 加离线快照；
 3. `source.server.ts` 的 `SEEDS` 加一条 `?raw` 导入；
-4. `scripts/build-seed.mjs` 的 `TARGETS` 加同名条目，跑 `node scripts/build-seed.mjs <id>`。
+4. 跑 `node scripts/build-seed.mjs <id>` 生成快照（清单已从 registry 的 INDICES 推导，
+   不用再手改 TARGETS；它会自动与旧快照对拍、并合并保留旧的回溯段）。
 
 **断言与文案**
 5. `.smoke/check.mjs`：`checks` 表补路由断言，**同时**在 `apiPaths` 加 `/api/<id>`，

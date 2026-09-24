@@ -136,7 +136,8 @@ const checks = [
   ],
   ['/stats/star50', ['历史证据', '历史极端低点'], ['1970 年后'], 200],
   // ── 港股 / 日本（2026-09 新增）─────────────────────────────────────
-  // 恒生指数：数据自 1990 年，三个港股分段（1997/2014/2018）全都晚于数据起点，都该出现；
+  // 恒生指数：数据自 1989 年（2026-09-24 换源后快照起点前推到 1989-01-02），
+  // 三个港股分段（1997/2014/2018）全都晚于数据起点，都该出现；
   // 它没有回溯段（数据起点晚于指数发布），所以不能出现「含回溯段」。
   [
     '/i/hsi',
@@ -447,39 +448,50 @@ const INDEX_NAMES = [
 }
 
 /**
- * 交叉断言（时区口径）：页面上的抓取时刻必须是**北京时间**（= API 的 fetchedAt + 8h）。
+ * 交叉断言（时区口径）：页面上的抓取时刻必须是**北京时间**（= 页面自己载荷里的 fetchedAt + 8h）。
  *
  * 为什么值得钉：`fmtDateTime` 曾用「运行时本地时区」取小时 —— Worker 上是 UTC，
  * 页面显示「2026-09-23 02:00」而真实抓取是北京时间 10:00，整整差 8 小时且无从察觉；
  * 客户端重渲染时又会用浏览器时区，与 SSR 的值不一致。这里**独立复算**
  * （fetchedAt + 8h 的 YYYY-MM-DD HH:mm）并要求页面包含它，规则变了就会响。
+ *
+ * 口径注意：比的是页面**自己载荷**里的 fetchedAt（从内嵌 loader JSON 里抠），
+ * 不能拿 `/api/*` 现算的时刻比 —— 页面载荷有 20 分钟缓存，比现算的旧 20 分钟是
+ * 设计内的（2026-09-24 实测：页面 12:36 vs API 12:58，第一版断言因此误报）。
  * 只看 live/cached 两种状态：snapshot 不渲染时刻（那是「本次读快照的时间」）。
  */
 {
-  const allJson = await (await fetch(`${B}/api/all`)).json()
   const problems = []
-  for (const s of allJson.indices) {
-    if (s.meta?.source === 'snapshot') continue
-    const html = await (await fetch(`${B}/i/${s.indexId}`)).text()
-    const t = Date.parse(s.meta.fetchedAt)
-    const iso = new Date(t + 8 * 3600 * 1000).toISOString()
+  let checked = 0
+  for (const id of ['sp500', 'nasdaq', 'hs300', 'a500', 'csi500', 'chinext', 'star50', 'hsi', 'hstech', 'n225']) {
+    const html = await (await fetch(`${B}/i/${id}`)).text()
+    const decoded = html.replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+    // 内嵌 loader 是 **key 不带引号**的 JS 字面量（`{source:"live",…,fetchedAt:"…"}`），
+    // 另一处是转义引号形态（\"source\":\"live\"）—— 两种都要认，不能只当标准 JSON 抳。
+    const srcM = decoded.match(/source\\?"?\s*:\s*\\?"(live|cached|snapshot)/)
+    const atM = decoded.match(/fetchedAt\\?"?\s*:\s*\\?"([^"\\]+)/)
+    if (!srcM || !atM) {
+      problems.push(`${id} 内嵌 JSON 里抠不到 meta.source/fetchedAt`)
+      continue
+    }
+    if (srcM[1] === 'snapshot') continue
+    checked++
+    const iso = new Date(Date.parse(atM[1]) + 8 * 3600 * 1000).toISOString()
     const expected = `${iso.slice(0, 10)} ${iso.slice(11, 16)}`
-    if (!html.includes(expected)) {
-      problems.push(`${s.name} 页面缺北京时间的抓取时刻 ${expected}`)
+    if (!decoded.includes(expected)) {
+      problems.push(`${id} 页面缺北京时间的抓取时刻 ${expected}（载荷 fetchedAt ${atM[1]}）`)
     }
   }
   const ok = problems.length === 0
   if (!ok) bad++
   const home = await (await fetch(`${B}/`)).text()
   const homeOk = home.includes('数据抓取于') && home.includes('北京时间')
-  if (!homeOk) {
-    bad++
-  }
+  if (!homeOk) bad++
   console.log(
     (ok ? 'OK  ' : 'FAIL') +
       '  ' +
       '时区口径对拍'.padEnd(14) +
-      (ok ? ` ${allJson.indices.length} 个详情页的抓取时刻都是北京时间（fetchedAt+8h）` : ' ' + problems.join('；')),
+      (ok ? ` ${checked} 个详情页的抓取时刻都是北京时间（载荷 fetchedAt+8h）` : ' ' + problems.join('；')),
   )
   console.log(
     (homeOk ? 'OK  ' : 'FAIL') +

@@ -274,8 +274,11 @@ async function scheduleKvWrite(def: IndexDef, data: DailyData): Promise<void> {
   const cf = await cfWorkers()
   const kv = cf?.env?.DAILY_DATA
   if (!cf || !kv) return
-  const task = putKv(kv, def, data).catch(() => {
-    /* 写失败不影响主流程：下一次实时抓取成功还有机会写 */
+  const task = putKv(kv, def, data).catch((err) => {
+    // 写失败不影响主流程：下一次实时抓取成功还有机会写。
+    // 但必须留痕 —— 2026-09-24 排查「KV 里怎么存着盘中价」时，这一层是静默的，
+    // 只能靠猜（东财那次的教训一模一样：静默失败让定位多花了几个小时）。
+    console.error(`[kv] 写 ${def.id} 失败：${err instanceof Error ? err.message : String(err)}`)
   })
   try {
     if (cf.waitUntil) {

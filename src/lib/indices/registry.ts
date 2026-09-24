@@ -30,17 +30,25 @@ export type MarketId = 'us' | 'cn' | 'hk' | 'jp'
 /**
  * 数据源。
  *   yahoo     —— 美股指数与日经225（^GSPC 自 1950 年、^N225 自 1965 年）
- *   eastmoney —— A 股与港股指数（东方财富 push2his），全历史可得且无需密钥
+ *   eastmoney —— 东方财富 push2his（A 股与港股，**带盘中实时值**，但会被按路径封 IP）
+ *   tencent   —— 腾讯行情（A 股与港股，唯一「CF 边缘可达 + 带盘中实时值」的免费源）
+ *   sina      —— 新浪财经（A 股，1023 根上限，只有收盘后数据）
+ *   csindex   —— 中证指数官网（沪深300/中证A500/中证500/科创50 的**编制方自己**）
+ *   cnindex   —— 国证指数官网（创业板指的编制方）
  *
  * 注 1：Yahoo 对 A 股指数是「有代码无历史」（000300.SS 仅 2021 年起，创业板指无数据），
- *       所以 A 股必须走东方财富，不能共用同一个源。
- * 注 2：港股也走东方财富，因为 Yahoo 对恒生科技指数只有 1 根 K 线
- *       （HSTECH.HK 与 ^HSTECH 都没有历史），拿不到统计样本；
- *       恒生指数两边都有，但同市场用同一个源便于对照。
+ *       所以 A 股不能走 Yahoo。
+ * 注 2：港股也走腾讯/东财，因为 Yahoo 对恒生科技指数只有 1 根 K 线
+ *       （HSTECH.HK 与 ^HSTECH 都没有历史），拿不到统计样本。
  * 注 3：日经225 反过来 —— 东方财富没有这只指数（100.N225 / 100.NIKKEI 在三个
  *       push2his host 上均返回空），而 Yahoo 有 15170 根且自 1965 年起。
+ * 注 4（2026-09-24 实测，多源化的起因）：东财 kline 路径从 CF 边缘**三个 host 全 520**，
+ *       本机住宅 IP 连打之后也被掐 → 单源方案下 A 股/港股 7 个标的会集体退到兜底。
+ *       而中证/国证官网（编制方）与腾讯 proxy 主机从边缘**都能直接拿到**，
+ *       且五方收盘价逐位一致（4517.28 / 5596.18 / 7791.82 / 3379.61 / 1660.85）
+ *       —— 这就是「多源轮换不会影响水位标定」的依据。
  */
-export type ProviderId = 'yahoo' | 'eastmoney'
+export type ProviderId = 'yahoo' | 'eastmoney' | 'tencent' | 'sina' | 'csindex' | 'cnindex'
 
 /**
  * 行动水位：偏离度跌破这里之后，**60 日胜率相对「不设条件的常态胜率」有明显超额**。
@@ -145,7 +153,18 @@ export function evidenceOf(indexId: string, side: 'dev60' | 'dev200'): EvidenceG
 export interface IndexDef {
   id: IndexId
   market: MarketId
-  provider: ProviderId
+  /**
+   * 取数源，**按优先级排序**；每个源失败就换下一个（见 `providers.server.ts`）。
+   *
+   * 排序依据（2026-09-24 实测）：
+   *   · 带盘中实时值且边缘可达的放最前（腾讯）—— 页面盘中要有当天那根；
+   *   · 东财次之：它也带实时值，但会被按路径封 IP，属于「能用就用」；
+   *   · 官方源（中证/国证）再次：权威且边缘可达，但**只有收盘后**才有当天数据；
+   *   · 新浪最后：第四家独立公司，但只有 1023 根且是收盘后口径。
+   * 每个源返回的都只是「最近一段」，与本地全历史的合并 + 连续性校验在
+   * `series.ts` 的 `mergeRecentBars()` 里做（不一致就拒绝该源，防止序列被污染）。
+   */
+  providers: ProviderId[]
   /** yahoo: '^GSPC'；eastmoney: '1.000300'（市场.代码，1=沪 0=深） */
   symbol: string
   /** 中文名 */
@@ -236,7 +255,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'sp500',
     market: 'us',
-    provider: 'yahoo',
+    providers: ['yahoo'],
     symbol: '^GSPC',
     name: '标普500',
     enName: 'S&P 500',
@@ -249,7 +268,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'nasdaq',
     market: 'us',
-    provider: 'yahoo',
+    providers: ['yahoo'],
     symbol: '^NDX',
     name: '纳斯达克100',
     enName: 'NASDAQ-100',
@@ -266,7 +285,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'hs300',
     market: 'cn',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney', 'csindex', 'sina'],
     symbol: '1.000300',
     name: '沪深300',
     enName: 'CSI 300',
@@ -282,7 +301,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'a500',
     market: 'cn',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney', 'csindex', 'sina'],
     symbol: '1.000510',
     name: '中证A500',
     enName: 'CSI A500',
@@ -297,7 +316,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'csi500',
     market: 'cn',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney', 'csindex', 'sina'],
     symbol: '1.000905',
     name: '中证500',
     enName: 'CSI 500',
@@ -312,7 +331,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'chinext',
     market: 'cn',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney', 'cnindex', 'sina'],
     symbol: '0.399006',
     name: '创业板指',
     enName: 'ChiNext',
@@ -327,7 +346,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'star50',
     market: 'cn',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney', 'csindex', 'sina'],
     symbol: '1.000688',
     name: '科创50',
     enName: 'STAR 50',
@@ -344,7 +363,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'hsi',
     market: 'hk',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney', 'yahoo'],
     symbol: '100.HSI',
     name: '恒生指数',
     enName: 'Hang Seng Index',
@@ -359,7 +378,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'hstech',
     market: 'hk',
-    provider: 'eastmoney',
+    providers: ['tencent', 'eastmoney'],
     symbol: '124.HSTECH',
     name: '恒生科技',
     enName: 'Hang Seng TECH',
@@ -379,7 +398,7 @@ export const INDICES: readonly IndexDef[] = [
   {
     id: 'n225',
     market: 'jp',
-    provider: 'yahoo',
+    providers: ['yahoo'],
     symbol: '^N225',
     name: '日经225',
     enName: 'Nikkei 225',
@@ -433,6 +452,10 @@ export function currencySymbol(currency: IndexDef['currency']): string {
 export const PROVIDER_LABEL: Record<ProviderId, string> = {
   yahoo: 'Yahoo Finance',
   eastmoney: '东方财富',
+  tencent: '腾讯行情',
+  sina: '新浪财经',
+  csindex: '中证指数官网',
+  cnindex: '国证指数官网',
 }
 
 /** 市场展示名 */

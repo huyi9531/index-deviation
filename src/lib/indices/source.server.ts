@@ -26,8 +26,15 @@ import n225Seed from '~/data/n225-daily.csv?raw'
 import nasdaqSeed from '~/data/nasdaq-daily.csv?raw'
 import sp500Seed from '~/data/sp500-daily.csv?raw'
 import { dropIncompleteLastBar } from './calendar'
-import { PROVIDER_LABEL, indexByIdOrDefault, type IndexDef, type IndexId } from './registry'
-import { parseCsv } from './series'
+import { PROVIDERS, type FetchResult } from './providers.server'
+import {
+  PROVIDER_LABEL,
+  indexByIdOrDefault,
+  type IndexDef,
+  type IndexId,
+  type ProviderId,
+} from './registry'
+import { mergeRecentBars, parseCsv } from './series'
 
 export interface DailyData {
   dates: number[]
@@ -56,16 +63,24 @@ const SEEDS: Record<string, string> = {
   n225: n225Seed,
 }
 
-/** 统一从 1948 年拉起，保证 200 日均线有足够预热期 */
-const HISTORY_START_UNIX = Math.floor(Date.UTC(1948, 0, 1) / 1000)
-
-/** 实时数据缓存时长：20 分钟。日线在美东收盘后更新一次，够用 */
+/** 实时数据缓存时长（基准值）：20 分钟。日线在收盘后更新一次，够用 */
 const LIVE_TTL_SECONDS = 20 * 60
 /** 非实时兜底源（KV 缓存 / 内置快照）的内存缓存时长：5 分钟，好让实时源恢复后尽快切回去 */
 const FALLBACK_TTL_SECONDS = 5 * 60
 
-const USER_AGENT =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+/**
+ * 每个指数的缓存时长加一点**确定性抖动**（±20%）。
+ *
+ * 为什么：10 个指数如果 TTL 完全同步，每 20 分钟会有一次「集体到期」，
+ * 而一次页面加载会同时给它们取数 → 对同一个源形成 7 连发（正是被限流的形状，
+ * 社区对腾讯的修法也是「节流 + 退避」）。抖动后到期时刻错开，一次加载最多刷新一两个。
+ * 用按 id 哈希而不是随机：同一个指数每次算出的 TTL 一样，便于推理与复现。
+ */
+function ttlSecondsFor(id: string, base: number): number {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997
+  return Math.round(base * (0.8 + (h % 400) / 1000))
+}
 
 interface MemoryEntry {
   at: number
@@ -83,8 +98,8 @@ function cfCache(): Cache | null {
   }
 }
 
-function isFresh(entry: MemoryEntry): boolean {
-  const ttl = entry.data.source === 'live' ? LIVE_TTL_SECONDS : FALLBACK_TTL_SECONDS
+function isFresh(entry: MemoryEntry, id: string): boolean {
+  const ttl = entry.data.source === 'live' ? ttlSecondsFor(id, LIVE_TTL_SECONDS) : FALLBACK_TTL_SECONDS
   return Date.now() - entry.at < ttl * 1000
 }
 
@@ -101,7 +116,7 @@ async function readPlatformCache(id: string): Promise<DailyData | null> {
     if (!hit) return null
     const payload = (await hit.json()) as DailyData
     if (!payload?.dates?.length) return null
-    const ttl = payload.source === 'live' ? LIVE_TTL_SECONDS : FALLBACK_TTL_SECONDS
+    const ttl = payload.source === 'live' ? ttlSecondsFor(id, LIVE_TTL_SECONDS) : FALLBACK_TTL_SECONDS
     const age = Date.now() - Date.parse(payload.fetchedAt)
     if (!Number.isFinite(age) || age > ttl * 1000) return null
     return payload
@@ -141,7 +156,7 @@ function snapshot(def: IndexDef): DailyData {
     dates: memo.dates,
     closes: memo.closes,
     source: 'snapshot',
-    provider: `内置离线快照（${PROVIDER_LABEL[def.provider]} 历史数据 · ${def.symbol}）`,
+    provider: `内置离线快照（${PROVIDER_LABEL[def.providers[0]]} 历史数据 · ${def.symbol}）`,
     fetchedAt: new Date().toISOString(),
   }
 }
@@ -291,186 +306,140 @@ async function scheduleKvWrite(def: IndexDef, data: DailyData): Promise<void> {
   await task
 }
 
-/** 从 Yahoo chart API 拉某个美股指数的全量日线 */
-async function fetchYahoo(def: IndexDef): Promise<DailyData | null> {
-  const end = Math.floor(Date.now() / 1000) + 86400
-  const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com']
+/**
+ * 源健康状态（每个 isolate 一份，进程内）。
+ *
+ * 为什么要有冷却：被限流的源你越捶它、封禁越会续期。失败一次就让它歇 5 分钟，
+ * 这段时间用别的源，比「每次都从第一个源开始重试」健康得多。
+ */
+interface SourceHealth {
+  lastCall: number
+  failUntil: number
+  lastError?: string
+}
+const sourceHealth = new Map<ProviderId, SourceHealth>()
 
-  for (const host of hosts) {
-    const url =
-      `${host}/v8/finance/chart/${encodeURIComponent(def.symbol)}` +
-      `?period1=${HISTORY_START_UNIX}&period2=${end}&interval=1d&events=div%2Csplit`
-    try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-      })
-      if (!res.ok) continue
-      const json = (await res.json()) as YahooChartResponse
-      const result = json?.chart?.result?.[0]
-      const stamps = result?.timestamp
-      const quote = result?.indicators?.quote?.[0]
-      const closes = quote?.close
-      if (!stamps?.length || !closes?.length) continue
+/** 同一源相邻请求的最小间隔。并发突发正是触发限流的形状（社区对腾讯的修法也是节流 + 退避） */
+const MIN_SOURCE_GAP_MS = 1200
+/** 某源失败后的冷却时长 */
+const SOURCE_COOLDOWN_MS = 5 * 60_000
+/** 每次实时抓取向源索要的最近根数：够合并 + 连续性校验（≥3 根重叠）用即可 */
+const RECENT_BARS = 60
 
-      const dates: number[] = []
-      const values: number[] = []
-      for (let i = 0; i < stamps.length; i++) {
-        const c = closes[i] ?? Number.NaN
-        if (!Number.isFinite(c) || c <= 0) continue
-        dates.push(toYmd(stamps[i]))
-        values.push(c)
-      }
-      if (dates.length < 1000) continue
-
-      return {
-        dates,
-        closes: values,
-        source: 'live',
-        provider: `Yahoo Finance chart API（${def.symbol}）`,
-        fetchedAt: new Date().toISOString(),
-      }
-    } catch {
-      /* 换下一个 host */
-    }
-  }
-  return null
+function inCooldown(id: ProviderId): boolean {
+  return (sourceHealth.get(id)?.failUntil ?? 0) > Date.now()
 }
 
 /**
- * 东方财富 kline 的取数 host，按可用性排序逐个试。
+ * 每个源一条串行队列：**同一源永远最多 1 笔在途请求**，且相邻请求间隔 ≥ MIN_SOURCE_GAP_MS。
  *
- * ⚠️ 为什么官网那个 `push2his.eastmoney.com` 不在第一位（2026-09-16 实测）：
- * 从 Cloudflare 边缘（colo SJC）打它的 /api/qt/stock/kline/get **100% 返回 520**
- * （`error code: 520`），带不带 UA/Referer、http/https 都一样；同一个 host 的
- * /trends2/get 却是 200 —— 是东财 WAF 按路径拦了机房 IP，不是域名挂了、也不是请求头不对。
- * 直接后果：Worker 里 A 股实时抓取一直失败 → 全走内置快照（KV 里一条 A 股记录都没有，
- * 因为 KV 只在抓取成功时才写）。
- *
- * 编号集群节点（1./2./7.…）是独立的源站集群，实测从同一边缘 5 个 A 股指数全量历史都能拿到，
- * 且与官网域名数据一致（中证A500 末根 2026-09-16 收 5537.96，两边同值）。
- * 官网域名留作最后兵底：万一哪天编号节点也上了同一条规则，而官网那条又放开。
- *
- * 代价：首个 host 不可用时要多等一次往返（实测 0.2~2.6s），但 20 分钟才抓一次且结果进缓存，
- * 对页面无感。注意：`scripts/build-seed.mjs`（本地跑的）仍用官网域名 ——
- * 本地是住宅 IP，没这个限制，两边不必强行统一。
+ * ⚠️ 两个坑都踩过（2026-09-24）：
+ *   ① 旧写法「读 lastCall → await sleep → 写 lastCall」有并发竞态：多个指数的 loadDaily
+ *      是并发的，同一 tick 里它们读到同一个 lastCall、算出同一个 wait，于是几笔请求几乎
+ *      同时出发，节流形同虚设 —— 现在槽位**同步预留**；
+ *   ② 只预留槽位还不够：槽位之间只隔了间隔，而一笔慢请求（如 1s）还没回来时，
+ *      下一笔已经出发 → 仍有 2 笔在途。所以再用队列把「整段请求」也串起来。
+ * 冷启动代价：7 个标的全部要刷新时约 8 秒（6×1.2s + 抓取耗时）；平时被
+ * TTL 抖动打散后一次只刷一两个，约 1~2 秒。
  */
-const EASTMONEY_KLINE_HOSTS = [
-  'https://1.push2his.eastmoney.com',
-  'https://2.push2his.eastmoney.com',
-  'https://push2his.eastmoney.com',
-]
+const sourceQueue = new Map<ProviderId, Promise<unknown>>()
+
+async function withSourceSlot<T>(id: ProviderId, fn: () => Promise<T>): Promise<T> {
+  const run = async (): Promise<T> => {
+    // 同步预留槽位：下一个排队者会基于我更新后的 lastCall 再排一段
+    const h = sourceHealth.get(id) ?? { lastCall: 0, failUntil: 0 }
+    const start = Math.max(Date.now(), h.lastCall + MIN_SOURCE_GAP_MS)
+    h.lastCall = start
+    sourceHealth.set(id, h)
+    const wait = start - Date.now()
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+    return fn()
+  }
+  const prev = sourceQueue.get(id) ?? Promise.resolve()
+  // 前一笔失败也要轮到下一笔，所以两种结局都接着排
+  const next = prev.then(run, run)
+  sourceQueue.set(
+    id,
+    next.then(
+      () => undefined,
+      () => undefined,
+    ),
+  )
+  return next
+}
+
+function noteSourceResult(id: ProviderId, ok: boolean, reason?: string): void {
+  const h = sourceHealth.get(id) ?? { lastCall: Date.now(), failUntil: 0 }
+  if (ok) {
+    h.failUntil = 0
+    h.lastError = undefined
+  } else {
+    h.failUntil = Date.now() + SOURCE_COOLDOWN_MS
+    h.lastError = reason
+  }
+  sourceHealth.set(id, h)
+}
 
 /**
- * 从东方财富拉某个 A 股指数的全量日线。
+ * 实时抓取：按 registry 的 `providers` 顺序轮换，返回**第一个通过连续性校验**的源。
  *
- * Yahoo 对 A 股指数基本没有历史（000300.SS 仅 2021 年起、399006.SZ 无数据、
- * 其余多数 firstTradeDate 为 null），所以 A 股必须走这个源。
- * 接口免费、无需密钥，`fqt=1` 取前复权，`klt=101` 为日线。
- *
- * klines 每行格式：
- *   日期,开,收,高,低,成交量,成交额,振幅,涨跌幅,涨跌额,换手率
- * 收盘价取第 3 列（索引 2）。
+ * 三道闸门，缺一不可：
+ *   ① 冷却中的源直接跳过（不捶被限流的源）；
+ *   ② 串行 + 最小间隔（消灭并发突发）；
+ *   ③ 取回来的「最近一段」与本地历史做合并 + 连续性校验（`mergeRecentBars`），
+ *      数值对不上就拒绝该源换下一个 —— 防止某个源悄悄改口径把序列污染。
+ * 全部源都不可用时返回 null，由调用方回落 KV / 内置快照。
  */
-async function fetchEastmoney(def: IndexDef): Promise<DailyData | null> {
-  const path =
-    '/api/qt/stock/kline/get' +
-    `?secid=${encodeURIComponent(def.symbol)}` +
-    '&fields1=f1,f2,f3,f4,f5,f6' +
-    '&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61' +
-    '&klt=101&fqt=1&beg=0&end=20500101&lmt=1000000'
-
-  for (const host of EASTMONEY_KLINE_HOSTS) {
+async function fetchLive(
+  def: IndexDef,
+  base: { dates: number[]; closes: number[] },
+): Promise<DailyData | null> {
+  for (const id of def.providers) {
+    if (inCooldown(id)) {
+      console.log(`[source] ${id} 冷却中，跳过（${def.id}）`)
+      continue
+    }
+    let r: FetchResult | null = null
     try {
-      const res = await fetch(host + path, {
-        headers: {
-          'User-Agent': USER_AGENT,
-          Accept: 'application/json',
-          // 东方财富对缺失 Referer 的请求偶发拒绝
-          Referer: 'https://quote.eastmoney.com/',
-        },
-      })
-      if (!res.ok) {
-        // 保留诊断：这一层静默失败曾经让我们只能靠写探针 worker 才找到 520
-        console.error(`[eastmoney] ${host} → HTTP ${res.status}（${def.id}）`)
-        continue
-      }
-      const json = (await res.json()) as EastmoneyKlineResponse
-      const klines = json?.data?.klines
-      if (!klines?.length) {
-        // 有些 host（如 push2 / push2delay）会回 200 但 dktotal=0、不带 klines
-        console.error(`[eastmoney] ${host} 返回成功但无 klines（${def.id}）`)
-        continue
-      }
-
-      const dates: number[] = []
-      const values: number[] = []
-      for (const row of klines) {
-        const parts = row.split(',')
-        if (parts.length < 3) continue
-        const d = Number(parts[0].replace(/-/g, ''))
-        const c = Number(parts[2])
-        if (!Number.isFinite(d) || !Number.isFinite(c) || c <= 0) continue
-        dates.push(d)
-        values.push(c)
-      }
-      if (dates.length < 1000) {
-        console.error(`[eastmoney] ${host} 历史太短（${def.id}：${dates.length} 根）`)
-        continue
-      }
-
-      return {
-        dates,
-        closes: values,
-        source: 'live',
-        provider: `东方财富（${def.symbol}）`,
-        fetchedAt: new Date().toISOString(),
-      }
+      // 槽位内才发请求：同一源 1 笔在途 + ≥1.2s 间隔（见 withSourceSlot）
+      r = await withSourceSlot(id, () => PROVIDERS[id](def, { wantRecent: RECENT_BARS }))
     } catch (e) {
-      // 不 rethrow：本循环的语义是「这个 host 不行就换下一个」，
-      // 三个都不行时用 return null 告诉上层去走兜底链。
-      console.error(
-        `[eastmoney] ${host} 取数异常（${def.id}）：${e instanceof Error ? e.message : String(e)}`,
-      )
+      // fetcher 内部已经各自 catch 过；这里兜底，保证一个源的意外不会带崩整条链
+      console.error(`[source] ${id} 抛错（${def.id}）：${e instanceof Error ? e.message : String(e)}`)
+    }
+    if (!r) {
+      noteSourceResult(id, false, '取数失败')
+      continue
+    }
+    const merged = mergeRecentBars(base, r)
+    if (!merged.ok) {
+      noteSourceResult(id, false, merged.reason)
+      console.error(`[source] ${id} 的 ${def.id} 数据被连续性校验拒绝：${merged.reason}`)
+      continue
+    }
+    noteSourceResult(id, true)
+    return {
+      dates: merged.dates,
+      closes: merged.closes,
+      source: 'live',
+      provider: r.label,
+      fetchedAt: new Date().toISOString(),
     }
   }
-  // 三个 host 全不行 —— 交给上层回落下一级兜底（缓存 / KV / 快照）
   return null
 }
 
-function fetchLive(def: IndexDef): Promise<DailyData | null> {
-  return def.provider === 'eastmoney' ? fetchEastmoney(def) : fetchYahoo(def)
-}
-
-function toYmd(unixSeconds: number): number {
-  const d = new Date(unixSeconds * 1000)
-  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
-}
-
 /**
- * 东方财富 push2his/kline 的返回结构。
- * klines 每行是逗号分隔的字符串：
- *   日期,开,收,高,低,成交量,成交额,振幅,涨跌幅,涨跌额,换手率
- * 只用到日期（第 0 列）与收盘（第 2 列），其余留给将来扩展。
+ * 本地历史底座（合并 + 校验的参照物）：取 KV 与内置快照里更完整/更新的那一份。
+ * KV 是「上次成功抓取」，通常比构建时的快照新；快照则是最后一道兜底。
  */
-interface EastmoneyKlineResponse {
-  data?: {
-    code?: string
-    name?: string
-    klines?: string[]
-  } | null
+function pickBase(kv: DailyData | null, snap: DailyData): { dates: number[]; closes: number[] } {
+  if (!kv || kv.dates.length === 0) return snap
+  const kvLast = kv.dates[kv.dates.length - 1]
+  const snapLast = snap.dates[snap.dates.length - 1]
+  return kvLast >= snapLast ? kv : snap
 }
 
-interface YahooChartResponse {
-  chart?: {
-    result?: {
-      timestamp?: number[]
-      indicators?: {
-        quote?: { close?: (number | null)[]; volume?: (number | null)[] }[]
-      }
-    }[]
-    error?: { description?: string } | null
-  }
-}
 
 /**
  * 取某个指数的日线数据，按四级兜底：
@@ -484,7 +453,7 @@ export async function loadDaily(indexId: string): Promise<DailyData> {
   const def = indexByIdOrDefault(indexId)
 
   const memo = memory.get(def.id)
-  if (memo && isFresh(memo)) return memo.data
+  if (memo && isFresh(memo, def.id)) return memo.data
 
   const cached = await readPlatformCache(def.id)
   if (cached) {
@@ -492,7 +461,11 @@ export async function loadDaily(indexId: string): Promise<DailyData> {
     return cached
   }
 
-  const live = await fetchLive(def)
+  // 实时抓取：按 registry 的 providers 顺序轮换。
+  // 底座（KV / 快照里更新那份）既当「只给最近一段」的源的合并对象，也当连续性校验的参照。
+  // KV 只读这一次，失败时直接复用它当兜底，不重复读。
+  const kvData = await readKv(def.id)
+  const live = await fetchLive(def, pickBase(kvData, snapshot(def)))
   if (live) {
     memory.set(def.id, { at: Date.now(), data: live })
     await writePlatformCache(def.id, live)
@@ -501,8 +474,7 @@ export async function loadDaily(indexId: string): Promise<DailyData> {
     return live
   }
 
-  // 实时不可用：先试 KV（上次成功抓取），再落内置离线快照
-  const kvData = await readKv(def.id)
+  // 所有源都不可用：先试 KV（上次成功抓取），再落内置离线快照
   const data = kvData ?? snapshot(def)
   memory.set(def.id, { at: Date.now(), data })
   return data

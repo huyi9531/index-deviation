@@ -31,9 +31,12 @@ const NAV = [
 const PROVIDER_COVERAGE = (() => {
   const byProvider = new Map<ProviderId, MarketId[]>()
   for (const def of INDICES) {
-    const markets = byProvider.get(def.provider) ?? []
+    // 只取主源（providers[0]）：页脚是「数据来源」一句话，
+    // 完整的多源轮换链在 /method 页讲，不往页脚塞
+    const primary = def.providers[0]
+    const markets = byProvider.get(primary) ?? []
     if (!markets.includes(def.market)) markets.push(def.market)
-    byProvider.set(def.provider, markets)
+    byProvider.set(primary, markets)
   }
   return [...byProvider]
     .map(([p, markets]) => `${PROVIDER_LABEL[p]}（${markets.map((m) => MARKET_LABEL[m]).join(' / ')}）`)

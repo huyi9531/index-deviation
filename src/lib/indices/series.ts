@@ -197,3 +197,72 @@ export function median(values: number[]): number {
   const mid = s.length >> 1
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
 }
+
+/**
+ * 连续性校验的容差。
+ *
+ * 相对容差 1e-5 = 0.001%：足够吸收各源的小数位差异（实测国证给 3399.9302、
+ * 东财给 3399.93，差 6e-8），又能拦住真正的口径变化（换个复权方式动辄差千分之几）。
+ * 绝对容差 0.02 是给「指数点位很大但差值极小」的极端情况兜底。
+ */
+const MERGE_REL_TOL = 1e-5
+const MERGE_ABS_TOL = 0.02
+/** 至少要有这么多根**已定格**的重叠 K 线才敢相信这个源 */
+const MERGE_MIN_OVERLAP = 3
+
+export type MergeResult =
+  | { ok: true; dates: number[]; closes: number[] }
+  | { ok: false; reason: string }
+
+/**
+ * 把「某个源刚取到的最近一段」合并进本地全历史，**并做连续性校验**。
+ *
+ * 为什么要校验：多源轮换意味着序列可能一会儿由腾讯提供、一会儿由官方源提供。
+ * 如果某个源悄悄换了复权口径、或者端点改了口径，直接覆盖就会让均线/偏离度在
+ * 接缝处跳变 —— 而且**不会报错**，只会让统计数字悄悄变错。校验不过就拒绝该源，
+ * 让编排层换下一个（见 `source.server.ts` 的 `fetchLive`）。
+ *
+ * 两条细则：
+ *   · 两边各自的**最后一根**可能是「还在走」的那根（盘中现价），值本来就会变 ——
+ *     所以它不参与校验，只参与合并；
+ *   · 重叠根数不足（< 3）也拒绝：样本太少时「碰巧一致」说明不了什么。
+ */
+export function mergeRecentBars(
+  base: { dates: number[]; closes: number[] },
+  recent: { dates: number[]; closes: number[] },
+): MergeResult {
+  if (recent.dates.length === 0) return { ok: false, reason: '源没有返回任何 K 线' }
+  // 没有本地历史时无从校验（正常不会发生：内置快照总在）
+  if (base.dates.length === 0) return { ok: true, dates: [...recent.dates], closes: [...recent.closes] }
+
+  const baseMap = new Map<number, number>()
+  for (let i = 0; i < base.dates.length; i++) baseMap.set(base.dates[i], base.closes[i])
+  const baseLast = base.dates[base.dates.length - 1]
+  const recentLast = recent.dates[recent.dates.length - 1]
+
+  let overlap = 0
+  const mismatches: string[] = []
+  for (let i = 0; i < recent.dates.length; i++) {
+    const d = recent.dates[i]
+    const b = baseMap.get(d)
+    if (b === undefined) continue
+    if (d === baseLast || d === recentLast) continue // 未定格的末根不校验
+    overlap++
+    const diff = Math.abs(b - recent.closes[i])
+    if (diff > Math.max(MERGE_ABS_TOL, Math.abs(b) * MERGE_REL_TOL) && mismatches.length < 3) {
+      mismatches.push(`${d}：本地 ${b} vs 源 ${recent.closes[i]}`)
+    }
+  }
+
+  if (mismatches.length > 0) {
+    return { ok: false, reason: `重叠日期数值不一致（${mismatches.join('；')}）` }
+  }
+  if (overlap < MERGE_MIN_OVERLAP) {
+    return { ok: false, reason: `只有 ${overlap} 根可校验的重叠 K 线（需要 ≥${MERGE_MIN_OVERLAP}）` }
+  }
+
+  const merged = new Map(baseMap)
+  for (let i = 0; i < recent.dates.length; i++) merged.set(recent.dates[i], recent.closes[i])
+  const dates = [...merged.keys()].sort((a, b) => a - b)
+  return { ok: true, dates, closes: dates.map((d) => merged.get(d) as number) }
+}

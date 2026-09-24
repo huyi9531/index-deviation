@@ -70,6 +70,16 @@ const server = createServer(async (req, res) => {
   }
 })
 
+// 端口被占是这个自检最常见的**假故障**来源：桩绑不上端口 → worker 的 /api/all 全是 500
+// → 自检报出十几条莫名其妙的失败，真因只在 stderr 里（2026-09-24 实测踩过）。
+// 必须说清楚再退，不能静默。
+server.on('error', (err) => {
+  console.error(
+    `[stub] 监听失败：${err.code === 'EADDRINUSE' ? `端口 ${port} 已被占用（是不是有上一次跑剩下的桩？）` : err.message}`,
+  )
+  process.exit(1)
+})
+
 server.listen(port, '127.0.0.1', () => {
   console.log(`[stub] 监听 http://127.0.0.1:${port}，payload 来自 ${payloadPath}`)
 })

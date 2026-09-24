@@ -255,6 +255,42 @@ await writeFile(PAYLOAD, JSON.stringify(scenarios[0].payload, null, 2))
 const stub = spawn('node', ['.smoke/notify-stub.mjs', String(STUB_PORT), PAYLOAD], { cwd: REPO })
 stub.stdout.on('data', (b) => capture(b, 'stub'))
 stub.stderr.on('data', (b) => capture(b, 'stub'))
+// 桩绑不上端口（EADDRINUSE）会直接退出 —— 不拦住的话，worker 打 /api/all 全是 500，
+// 自检报出十几条莫名其妙的失败，而真因只在桩的 stderr 里（2026-09-24 实测：上一次
+// 手动测试剩下的桩占着 8799，15 个场景挂了 14 个，没有一条指向真因）。
+let stubExitCode = null
+stub.on('exit', (code) => {
+  stubExitCode = code
+})
+
+/**
+ * 等桩就绪 —— 与 waitFor 的差别是**盯着桩进程本身**：
+ *   · 桩绑不上端口（被上一次跑剩下的桩占着）会直接退出 → 立刻报真因，不等 90 秒；
+ *   · 端口被不答 HTTP 的东西占着也一样：桩退出了就不用再等它「起来」。
+ * 这两种情况都会让 worker 打 /api/all 全是 500，从而报出十几条莫名其妙的失败 ——
+ * 只有把真因顶到最前面才不会白查（2026-09-24 实测：15 个场景挂 14 个，
+ * 没有一条指向真因，我的第一版防护也因为 waitFor 先超时而没拦住）。
+ */
+async function waitForStub(timeoutMs = 90_000) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < timeoutMs) {
+    if (stubExitCode !== null) {
+      throw new Error(
+        `桩进程已退出（code=${stubExitCode}）：端口 ${STUB_PORT} 大概率被上一次跑剩下的桩占用。桩日志：\n${logs.stub.join('\n')}`,
+      )
+    }
+    try {
+      const res = await fetch(`http://127.0.0.1:${STUB_PORT}/api/all`, {
+        signal: AbortSignal.timeout(3000),
+      })
+      if (res.status) return
+    } catch {
+      /* 还没起来 */
+    }
+    await sleep(300)
+  }
+  throw new Error(`桩服务在 ${timeoutMs}ms 内没起来（端口 ${STUB_PORT}）`)
+}
 
 const worker = spawn(
   'node',
@@ -281,7 +317,7 @@ worker.stderr.on('data', (b) => capture(b, 'worker'))
 
 const results = []
 try {
-  await waitFor(`http://127.0.0.1:${STUB_PORT}/api/all`, '桩服务')
+  await waitForStub()
   // worker 没有 fetch handler，根路径必然 500 —— 能返回状态码就算起来了
   await waitFor(`${BASE}/`, 'worker')
   await sleep(1200)

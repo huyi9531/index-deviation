@@ -314,6 +314,12 @@ function describe(i: ApiIndexState): string {
   return `${i.name} ${fmtPoint(i.close)} · ${tail}`
 }
 
+/** 一条推送的正文与消息体（三个 builder 的统一返回） */
+interface Msg {
+  text: string
+  desp: string
+}
+
 function buildMessage(a: {
   siteBase: string
   firstRun: boolean
@@ -326,7 +332,7 @@ function buildMessage(a: {
   date: number
   /** 本轮因数据源异常未参与判定的指数个数，>0 时加一行尾注 */
   staleCount: number
-}): { text: string; desp: string } {
+}): Msg {
   const lines: string[] = []
   let text: string
 
@@ -364,7 +370,7 @@ function buildReminder(a: {
   total: number
   date: number
   staleCount: number
-}): { text: string; desp: string } {
+}): Msg {
   const text = `偏离度看板 · 再次提醒 · 当前触发 ${a.current.length} 个`
   const lines: string[] = [`当前触发 ${a.current.length} / ${a.total} 个指数`, '']
   for (const i of a.current) {
@@ -394,7 +400,7 @@ function buildStaleNotice(a: {
   stale: ApiIndexState[]
   total: number
   date: number
-}): { text: string; desp: string } {
+}): Msg {
   const text = `偏离度看板 · 数据源异常 ${a.stale.length} 个指数本轮未判定`
   const lines: string[] = [
     `这 ${a.stale.length} / ${a.total} 个指数本轮取不到实时数据，判定沿用上次状态（**不代表它们现在一定在水位下**）：`,
@@ -444,7 +450,7 @@ async function runOnce(env: Env): Promise<void> {
   const date = payload.indices[0]?.date ?? 0
 
   // 本轮要不要推状态消息（变了 → 报变化；没变但在水位下 → 提醒一次；否则静默）
-  let msg: { text: string; desp: string } | null = null
+  let msg: Msg | null = null
   if (changed) {
     msg = buildMessage({
       siteBase: env.SITE_BASE,

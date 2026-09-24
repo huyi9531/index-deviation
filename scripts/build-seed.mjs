@@ -171,6 +171,10 @@ for (const def of targets) {
 
     // A3（内置对拍）：与旧快照的重叠日期逐位比对，差异如实打印。
     //
+    // 判「不同」用**绝对容差 0.011**（与 `scripts/verify.mjs` 同口径）：快照存的是 2 位小数，
+    // 而 Yahoo 给的是 float32（如 110.82499… → 落盘 110.82），拿未舍入的值去比会把
+    // **表示差异**当成数据差异（2026-09-24 实测：nasdaq 1052/10322 根被误判为系统性不一致）。
+    //
     // 目的**不是**「不许变」：2026-09-24 用编制方官方源 + 公开历史记录仲裁过 ——
     // 旧快照（东财口径）确实有历史错误，而腾讯与官方一致：
     //   hs300  20050718 旧 832.99 / 新 833.00（中证官网：833）
@@ -182,25 +186,28 @@ for (const def of targets) {
     // 单点大差异会打印出来供人工判断，不阻塞 —— 上面恒指那 1000 点就是单点修正。
     let overlap = 0
     let diffCount = 0
-    let worst = 0
+    let worstAbs = 0
+    let worstRel = 0
     const examples = []
     if (prev) {
       for (const [d, c] of byDate) {
         const old = prev.get(d)
         if (old === undefined) continue
         overlap++
-        const rel = Math.abs(old - c) / Math.abs(old)
-        if (rel > 1e-5) {
+        const absDiff = Math.abs(old - c)
+        const rel = old === 0 ? 0 : absDiff / Math.abs(old)
+        if (rel > worstRel) worstRel = rel
+        if (absDiff > 0.011) {
           diffCount++
+          if (absDiff > worstAbs) worstAbs = absDiff
           if (examples.length < 3) examples.push(`${d}：旧 ${old} vs 新 ${c}`)
         }
-        if (rel > worst) worst = rel
       }
-      console.log(`         与旧快照重叠 ${overlap} 根，数值不同 ${diffCount} 根（>1e-5），最大相对误差 ${worst.toExponential(2)}`)
+      console.log(`         与旧快照重叠 ${overlap} 根，数值不同 ${diffCount} 根（>0.011），最大绝对差 ${worstAbs.toFixed(2)}`)
       for (const e of examples) console.log(`          例：${e}`)
-      const systematic = (overlap > 0 && diffCount / overlap > 0.05) || worst > 0.1
+      const systematic = (overlap > 0 && diffCount / overlap > 0.05) || worstRel > 0.1
       if (systematic && !process.argv.includes('--force')) {
-        throw new Error(`与旧快照差异呈系统性（不同 ${diffCount}/${overlap}、最大 ${worst.toExponential(2)}），拒绝写盘；确认无误可加 --force`)
+        throw new Error(`与旧快照差异呈系统性（不同 ${diffCount}/${overlap}、最大相对误差 ${worstRel.toExponential(2)}），拒绝写盘；确认无误可加 --force`)
       }
     }
 

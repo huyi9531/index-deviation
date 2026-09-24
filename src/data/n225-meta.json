@@ -1,10 +1,13 @@
 {
   "id": "n225",
   "symbol": "^N225",
-  "provider": "yahoo",
-  "name": "Nikkei 225",
-  "source": "Yahoo Finance chart API",
-  "fetchedAt": "2026-09-22T13:51:14.936Z",
+  "name": "日经225",
+  "source": "Yahoo Finance chart API（^N225）",
+  "via": "yahoo",
+  "providers": [
+    "yahoo"
+  ],
+  "fetchedAt": "2026-09-24T05:22:24.926Z",
   "firstDate": "19650105",
   "lastDate": "20260918",
   "tradingDays": 15171

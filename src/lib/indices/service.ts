@@ -68,7 +68,11 @@ interface Bundle {
 // v14: OverviewRow 加 `fetchedAt`（总览 Hero 展示「数据抓取于 …」窗口）——
 //      **载荷结构变更**，与 payload/vN 同步递增，否则 20 分钟 TTL 内旧 payload 里
 //      没有这个字段，新页面拿不到新鲜度行
-const CACHE_VERSION = 14
+// v15: `pickBase` 改成「快照 ∪ KV」的并集（补上 KV 里缺失的 K 线）+ `putKv` 与上条记录
+//      做并集 —— 结构没变但**算出来的值变了**（实测 sp500 缺 20260922 时 MA60 错位、
+//      dev60 差 0.075pp）。缓存 key 不含 base 的内容，不递增的话热 isolate 里
+//      被钉住的旧序列会继续被返回（本地 dev 冷启动看不出来，线上复核才暴露）。
+const CACHE_VERSION = 15
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 

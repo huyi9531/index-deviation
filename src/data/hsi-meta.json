@@ -9,9 +9,8 @@
     "eastmoney",
     "yahoo"
   ],
-  "fetchedAt": "2026-09-24T04:31:42.140Z",
-  "firstDate": 19890102,
-  "lastDate": 20260922,
-  "tradingDays": 9339,
-  "note": "本快照按 20260922 截断（保留历史修正、样本窗口不变，保证水位标定不漂）；源取到的更新数据等重标定后再刷"
+  "fetchedAt": "2026-09-24T05:20:20.938Z",
+  "firstDate": "19890102",
+  "lastDate": "20260923",
+  "tradingDays": 9340
 }

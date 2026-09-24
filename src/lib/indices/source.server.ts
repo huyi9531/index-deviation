@@ -246,39 +246,51 @@ async function readKv(id: string): Promise<DailyData | null> {
  *    沪深300 4532.28 vs 真实收盘 4517.28，还把创业板指/科创50 的水位判定翻了面）。
  *    所以序列先砍掉没收盘的那根再存 —— 兜底只回答「上一个已收盘交易日是什么状态」。
  *
- * ② **按（末日, 末根收盘价）去重**。免费额度是 1000 写/天，不去重的话
+ * ② **按（末日, 末根收盘价, 根数）去重**。免费额度是 1000 写/天，不去重的话
  *    10 个指数 × 每 20 分钟一次实时抓取 = 720 写/天，没有余量。
  *    只按「末日推进」去重是不够的：盘中每 20 分钟抓一次，末日一整天不变，
  *    于是存下来的是当天**第一次**抓到的盘中价（就是这个 bug 的来源）。
- *    按（末日, 收盘价）去重后：盘中全程不写（砍掉后序列不变），收盘后写一次，
- *    ~10 写/天。
+ *    根数进 key 是为了**自愈缺口**（见 ③）：并集把洞补上时根数会变，必须重写。
+ *
+ * ③ **与上一条记录做并集**（2026-09-24 补）。源给的序列可能有缺口（实测 sp500 的
+ *    KV 里缺 20260922 —— 某次抓取的响应就少那一根），原样覆盖会让缺口永久化，
+ *    进而让均线窗口错位（dev60 与完整历史算出来差 0.075pp，是 `verify.mjs` 的对拍
+ *    抓到的）。规矩与 build-seed 的并集合并一致：重叠日期以新数据为准（采纳源的
+ *    更新/修正），新数据没有的旧日期保留 —— **历史不许变小、不许有洞**。
  */
 async function putKv(kv: DailyKv, def: IndexDef, data: DailyData): Promise<void> {
   const key = kvKey(def.id)
   const closed = dropIncompleteLastBar(def.market, data.dates, data.closes, new Date())
-  const lastDate = closed.dates.at(-1)
-  const lastClose = closed.closes.at(-1)
-  // 全被砍光（数据只有一根且还没收盘）→ 没有可兜底的收盘数据，不写
-  if (lastDate === undefined || lastClose === undefined) return
 
   const prev = await kv.get(key)
   // 读回来的是上次写的 JSON；内容坏了就当「没有上一条」—— 宁可多写一次，
   // 也不能因为一条坏记录把写入卡死（那样就永远停在旧快照上了）
+  const prevMap = new Map<number, number>()
   let prevLast: number | undefined
   let prevClose: number | undefined
   if (prev) {
     try {
       const p = JSON.parse(prev) as DailyData
+      for (let i = 0; i < (p.dates?.length ?? 0); i++) prevMap.set(p.dates[i], p.closes[i])
       prevLast = p?.dates?.at(-1)
       prevClose = p?.closes?.at(-1)
     } catch {
-      prevLast = undefined
-      prevClose = undefined
+      prevMap.clear()
     }
   }
+
+  const merged = new Map(prevMap)
+  for (let i = 0; i < closed.dates.length; i++) merged.set(closed.dates[i], closed.closes[i])
+  const dates = [...merged.keys()].sort((a, b) => a - b)
+  const closes = dates.map((d) => merged.get(d) as number)
+  const lastDate = dates.at(-1)
+  const lastClose = closes.at(-1)
+  // 全被砍光（数据只有一根且还没收盘）→ 没有可兜底的收盘数据，不写
+  if (lastDate === undefined || lastClose === undefined) return
+
   // 旧记录可能是「按旧规则存下的盘中价」：末日相同但收盘价不同 → 会走到写入，自愈
-  if (prevLast === lastDate && prevClose === lastClose) return
-  await kv.put(key, JSON.stringify({ ...data, dates: closed.dates, closes: closed.closes }))
+  if (prevLast === lastDate && prevClose === lastClose && prevMap.size === merged.size) return
+  await kv.put(key, JSON.stringify({ ...data, dates, closes }))
 }
 
 /**
@@ -433,11 +445,22 @@ async function fetchLive(
  * 本地历史底座（合并 + 校验的参照物）：取 KV 与内置快照里更完整/更新的那一份。
  * KV 是「上次成功抓取」，通常比构建时的快照新；快照则是最后一道兜底。
  */
+/**
+ * 本地历史底座（合并 + 校验的参照物）：**快照与 KV 的并集**，重叠日期以 KV 为准（更新）。
+ *
+ * 为什么不取「更新的那一份」就完事：KV 是「上次成功抓取」的原始序列，源给的数据有缺口时
+ * 缺口会被存进去（2026-09-24 实测：sp500 的 KV 里缺 20260922，于是 MA60 窗口错位、
+ * dev60 与完整历史算出来差 0.075pp —— `verify.mjs` 的对拍抓到的）。快照是经过对拍的
+ * 完整历史，缺口必须从它补回来 —— **底座宁可完整，不要「最新但有洞」**。
+ */
 function pickBase(kv: DailyData | null, snap: DailyData): { dates: number[]; closes: number[] } {
-  if (!kv || kv.dates.length === 0) return snap
-  const kvLast = kv.dates[kv.dates.length - 1]
-  const snapLast = snap.dates[snap.dates.length - 1]
-  return kvLast >= snapLast ? kv : snap
+  const merged = new Map<number, number>()
+  for (let i = 0; i < snap.dates.length; i++) merged.set(snap.dates[i], snap.closes[i])
+  if (kv) {
+    for (let i = 0; i < kv.dates.length; i++) merged.set(kv.dates[i], kv.closes[i])
+  }
+  const dates = [...merged.keys()].sort((a, b) => a - b)
+  return { dates, closes: dates.map((d) => merged.get(d) as number) }
 }
 
 
@@ -505,6 +528,8 @@ export async function cachedJson<T>(
   if (memo && Date.now() - memo.at < ttlSeconds * 1000) return memo.value as T
 
   const cache = cfCache()
+  // v13: `pickBase`/`putKv` 改并集（补上 KV 缺失的 K 线）—— 结构没变但值变了，
+  //      与 service.ts 的 CACHE_VERSION 同步递增（详见那边的 v15 注释）
   // v12: OverviewRow 加 `fetchedAt`（载荷结构变更，与 service.ts 的 CACHE_VERSION 同步）
   // v11: 缓存 key 里加上「末根收盘价」（见 service.ts 的 CACHE_VERSION 注释）——
   //      payload 结构没变，但同一交易日内盘中价一变 key 就得变，
@@ -519,7 +544,7 @@ export async function cachedJson<T>(
   // v6: 兜底链加 KV 层，DataMeta.source 多出 'cached' 状态
   // v5: payload 结构变更（SignalLevel 去 actionable、改拎 waterTriggered）
   // v4: 同行位置改展示超额（excess20）而非裸胜率
-  const url = `https://deviation-monitor.internal/payload/v12/${key}`
+  const url = `https://deviation-monitor.internal/payload/v13/${key}`
   if (cache) {
     try {
       const hit = await cache.match(url)

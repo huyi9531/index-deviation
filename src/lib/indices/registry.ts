@@ -326,7 +326,9 @@ export const INDICES: readonly IndexDef[] = [
     chartUrl: 'https://finance.baidu.com/index/ab-000905',
     // 两个口径都是 fragile（全样本成立、样本外已翻负）。dev200 旧值 -20% 是旧规则
     // 「越深越有效」的产物，重标后按最浅达标档收到 -10%。
-    action: { dev60: -8, dev200: -10 },
+    // dev60 于 2026-09-24 快照刷新后从 -8% 收到 -7%：规则在新样本上算出的最浅达标档变了
+    // （隔离实验证实这不是换源/修数据造成的，纯样本滚动）；证据等级不变，仍是 fragile。
+    action: { dev60: -7, dev200: -10 },
   },
   {
     id: 'chinext',

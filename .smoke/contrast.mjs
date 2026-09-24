@@ -15,22 +15,19 @@
  */
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { INDICES } from '../src/lib/indices/registry.ts'
 
 const DATA = resolve(process.cwd(), 'src/data')
 
-/** [id, 中文名, dev60 水位]（水位手抄自 registry.ts 的 action.dev60；null = 无水位） */
-const LIST = [
-  ['sp500', '标普500', -7],
-  ['nasdaq', '纳斯达克100', -10],
-  ['hs300', '沪深300', -4],
-  ['a500', '中证A500', -4],
-  ['csi500', '中证500', -8],
-  ['chinext', '创业板指', -4],
-  ['star50', '科创50', -4],
-  ['hsi', '恒生指数', -7],
-  ['hstech', '恒生科技', -8],
-  ['n225', '日经225', -10],
-]
+/**
+ * [id, 中文名, dev60 水位] **从 registry 推导**（null = 无水位）。
+ *
+ * 原来是手抄的一张表（文件头还特意注明「手抄自 registry.ts」）—— 改水位时忘了同步，
+ * 这张表就会说谎：2026-09-24 实测 csi500 的水位已改成 -7%（规则在新样本上算出的），
+ * 而这里仍是 -8%，生成到 /method 就是错的数字。与页脚的 PROVIDER_COVERAGE 同一个教训：
+ * 这类清单只要能推导就不要手写。
+ */
+const LIST = INDICES.map((d) => [d.id, d.name, d.action.dev60])
 
 const H = 60
 
@@ -99,7 +96,6 @@ function evaluate(s, hit) {
   return { episodes, days, win: days ? wins / days : NaN }
 }
 
-const pct = (v) => (Number.isFinite(v) ? `${(v * 100).toFixed(1)}%` : '—')
 const pp = (v) => (Number.isFinite(v) ? `${v >= 0 ? '+' : ''}${v.toFixed(1)}` : '—')
 
 console.log('| 指数 | 偏离度水位 | 偏离度信号超额 | 纯跌幅阈值 | 纯跌幅信号超额 | 差值 |')

@@ -305,8 +305,7 @@ for (const r of results) {
     skipped += 1
     const dir = r.lastDate < state.date ? `快照比接口旧` : `快照比接口新`
     console.log(
-      `  ${r.id.padEnd(9)} SKIP  ${dir}（${r.lastDate} → ${state.date}）—— 样本窗口不同，` +
-        `先跑 node scripts/build-seed.mjs ${r.id} 再对拍`,
+      `  ${r.id.padEnd(9)} SKIP  ${dir}（${r.lastDate} → ${state.date}）—— 样本窗口不同（接口含盘中/更新的 K 线）。收盘后跑 node scripts/build-seed.mjs ${r.id} 刷新即可对拍`,
     )
     continue
   }
@@ -342,13 +341,13 @@ for (const r of results) {
 // 全部跳过 = 本次什么都没验证，不能报成功（「无法验证就明说没验什么」）
 if (skipped === results.length && results.length > 0) {
   console.log(
-    `\n✗ 全部 ${results.length} 个指数都因「快照与接口样本窗口不同」跳过 —— 本次没有验证任何东西。先跑 node scripts/build-seed.mjs 刷新快照后重跑。\n`,
+    `\n✗ 全部 ${results.length} 个指数都因「快照与接口样本窗口不同」跳过 —— 本次没有验证任何东西。收盘后跑 node scripts/build-seed.mjs 刷新快照（快照只存已收盘 K 线）后重跑。\n`,
   )
   process.exitCode = 1
 } else {
   console.log(
     failed === 0
-      ? `\n对拍通过 ✓  逐位精确 ${strict} 个，盘中容差 ${loose} 个${skipped ? `，样本窗口不同跳过 ${skipped} 个（先刷新快照）` : ''}\n`
+      ? `\n对拍通过 ✓  逐位精确 ${strict} 个，盘中容差 ${loose} 个${skipped ? `，样本窗口不同跳过 ${skipped} 个（收盘后刷新快照即可对拍）` : ''}\n`
       : `\n${failed} 个指数对拍失败 ✗${skipped ? `（另有 ${skipped} 个因快照过期跳过）` : ''}\n`,
   )
   if (failed > 0) process.exitCode = 1

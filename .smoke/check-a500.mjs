@@ -65,13 +65,9 @@ function dev200(v) {
   return v.map((c, i) => (Number.isNaN(ma[i]) ? NaN : 100 * Math.log(c / ma[i])))
 }
 
-function sliceByYear(dates, values, fromYear, toYear) {
-  const idx = dates.map((d, i) => i).filter((i) => {
-    const y = Number(d.slice(0, 4))
-    return y >= fromYear && y <= toYear
-  })
-  return { dates: idx.map((i) => dates[i]), values: idx.map((i) => values[i]) }
-}
+// 注：曾有一个 sliceByYear() 辅助函数，但 report() 里用的是**内联的索引筛选**
+//（还多了 NaN 过滤），它从未被调用过 —— 2026-09-24 静态检查发现它是死代码，
+// 且内部写着 filter 回调里取不到的 d（一执行就是 ReferenceError），已删除。
 
 const [a500, hs300, a50] = await Promise.all([
   kline('1.000510'),
@@ -91,7 +87,7 @@ function report(label, m1, m2, segments) {
   console.log('重叠交易日 ' + dates.length + '  (' + dates[0] + ' → ' + dates[dates.length - 1] + ')')
 
   for (const [from, to, name] of segments) {
-    const pick = rdates.map((d, i) => i).filter((i) => {
+    const pick = rdates.map((_, i) => i).filter((i) => {
       const y0 = Number(rdates[i].slice(0, 4))
       return y0 >= from && y0 <= to
     })
@@ -104,7 +100,7 @@ function report(label, m1, m2, segments) {
     const c = corr(cx, cy)
 
     // 偏离度差异
-    const dpick = dates.map((d, i) => i).filter((i) => {
+    const dpick = dates.map((_, i) => i).filter((i) => {
       const y0 = Number(dates[i].slice(0, 4))
       return y0 >= from && y0 <= to && !Number.isNaN(d1[i]) && !Number.isNaN(d2[i])
     })

@@ -1,11 +1,14 @@
 {
   "id": "sp500",
   "symbol": "^GSPC",
-  "provider": "yahoo",
-  "name": "S&P 500",
-  "source": "Yahoo Finance chart API",
-  "fetchedAt": "2026-09-22T13:49:38.690Z",
+  "name": "标普500",
+  "source": "Yahoo Finance chart API（^GSPC）",
+  "via": "yahoo",
+  "providers": [
+    "yahoo"
+  ],
+  "fetchedAt": "2026-09-24T05:22:09.635Z",
   "firstDate": "19480102",
-  "lastDate": "20260922",
-  "tradingDays": 19803
+  "lastDate": "20260923",
+  "tradingDays": 19804
 }

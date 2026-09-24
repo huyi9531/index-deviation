@@ -61,7 +61,11 @@ interface Bundle {
 // v12: 行动水位重标（两半段都要 ≥+3pp），hs300/a500/csi500/chinext 的 action 值变了 ——
 //      payload 结构没变但 status.toThreshold / waterTriggered / eraSummary 的**值**变了，
 //      不递增会在这 20 分钟 TTL 里继续返回旧水位下的判定
-const CACHE_VERSION = 12
+// v13: 缓存 key 里加上「末根收盘价」—— 同一交易日 + 同 source 的旧写法会把当天第一次
+//      算出来的值钉住一整天：实测 2026-09-24 同一秒内 /api/n225 会返回两个值
+//      （66169.28 fetchedAt 01:04 / 66185.89 fetchedAt 01:24），而两个都标 live，
+//      用户看不出差别。收盘价不变时 key 也不变（收盘后不再重算，不白烧 CPU）
+const CACHE_VERSION = 13
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 
@@ -73,7 +77,17 @@ async function loadBundle(indexId: string): Promise<Bundle> {
 
   const { loadDaily } = await import('./source.server')
   const daily = await loadDaily(def.id)
-  const version = `v${CACHE_VERSION}-${def.id}-${daily.dates[daily.dates.length - 1]}-${daily.source}`
+  /**
+   * 缓存身份 = 指数 + 数据末日 + 来源 + **末根收盘价**。
+   *
+   * 末根收盘价不能省：盘中每 20 分钟重抓一次，末日和来源都不变，只有收盘价在动。
+   * 少了它，bundles / cachedJson 会把当天第一次算出来的值钉住一整天 —— 实测
+   * 2026-09-24 的日经225（东京盘中）同一秒内返回两个值（66169.28 / 66185.89），
+   * 两个都标 live。定时通知落在哪个 isolate 上就拿到哪个值。
+   * 收盘后收盘价不再变 → key 稳定 → 不额外重算（重算成本与原来一致）。
+   */
+  const lastClose = daily.closes[daily.closes.length - 1]
+  const version = `v${CACHE_VERSION}-${def.id}-${daily.dates[daily.dates.length - 1]}-${daily.source}-${lastClose?.toFixed(4) ?? 'na'}`
 
   const hit = bundles.get(def.id)
   if (hit && hit.version === version) return hit

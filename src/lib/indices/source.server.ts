@@ -25,6 +25,7 @@ import hstechSeed from '~/data/hstech-daily.csv?raw'
 import n225Seed from '~/data/n225-daily.csv?raw'
 import nasdaqSeed from '~/data/nasdaq-daily.csv?raw'
 import sp500Seed from '~/data/sp500-daily.csv?raw'
+import { dropIncompleteLastBar } from './calendar'
 import { PROVIDER_LABEL, indexByIdOrDefault, type IndexDef, type IndexId } from './registry'
 import { parseCsv } from './series'
 
@@ -220,37 +221,60 @@ async function readKv(id: string): Promise<DailyData | null> {
 }
 
 /**
- * 写「上次成功抓取」。仅在**数据末日推进**时真写。
+ * 写「上次成功抓取」。
  *
- * 免费额度是 1000 写/天：不做去重的话，7 个指数 × 每 20 分钟一次实时抓取
- * = 504 写/天，只余一倍余量；按末日去重后降到 ~7 写/天。
+ * 两条规则都是踩过坑才定下来的，别改：
+ *
+ * ① **只存已收盘的那根 K 线**（见 `calendar.ts` 的文件头）。实时源在盘中就会带上
+ *    当天那根，它的「收盘价」只是当时的现价；当成收盘存进兜底层，实时源一挂，
+ *    站点就会拿盘中价冒充收盘价（2026-09-24 实测：存的是 9/23 10:00 的盘中价，
+ *    沪深300 4532.28 vs 真实收盘 4517.28，还把创业板指/科创50 的水位判定翻了面）。
+ *    所以序列先砍掉没收盘的那根再存 —— 兜底只回答「上一个已收盘交易日是什么状态」。
+ *
+ * ② **按（末日, 末根收盘价）去重**。免费额度是 1000 写/天，不去重的话
+ *    10 个指数 × 每 20 分钟一次实时抓取 = 720 写/天，没有余量。
+ *    只按「末日推进」去重是不够的：盘中每 20 分钟抓一次，末日一整天不变，
+ *    于是存下来的是当天**第一次**抓到的盘中价（就是这个 bug 的来源）。
+ *    按（末日, 收盘价）去重后：盘中全程不写（砍掉后序列不变），收盘后写一次，
+ *    ~10 写/天。
  */
-async function putKv(kv: DailyKv, id: string, data: DailyData): Promise<void> {
-  const key = kvKey(id)
+async function putKv(kv: DailyKv, def: IndexDef, data: DailyData): Promise<void> {
+  const key = kvKey(def.id)
+  const closed = dropIncompleteLastBar(def.market, data.dates, data.closes, new Date())
+  const lastDate = closed.dates.at(-1)
+  const lastClose = closed.closes.at(-1)
+  // 全被砍光（数据只有一根且还没收盘）→ 没有可兜底的收盘数据，不写
+  if (lastDate === undefined || lastClose === undefined) return
+
   const prev = await kv.get(key)
   // 读回来的是上次写的 JSON；内容坏了就当「没有上一条」—— 宁可多写一次，
   // 也不能因为一条坏记录把写入卡死（那样就永远停在旧快照上了）
   let prevLast: number | undefined
+  let prevClose: number | undefined
   if (prev) {
     try {
-      prevLast = (JSON.parse(prev) as DailyData)?.dates?.at(-1)
+      const p = JSON.parse(prev) as DailyData
+      prevLast = p?.dates?.at(-1)
+      prevClose = p?.closes?.at(-1)
     } catch {
       prevLast = undefined
+      prevClose = undefined
     }
   }
-  if (prevLast === data.dates.at(-1)) return
-  await kv.put(key, JSON.stringify(data))
+  // 旧记录可能是「按旧规则存下的盘中价」：末日相同但收盘价不同 → 会走到写入，自愈
+  if (prevLast === lastDate && prevClose === lastClose) return
+  await kv.put(key, JSON.stringify({ ...data, dates: closed.dates, closes: closed.closes }))
 }
 
 /**
  * 把写挂到请求生命周期上异步执行（`waitUntil`），不阻塞响应。
  * 无绑定（纯 Node 环境）直接跳过；`waitUntil` 不可用时退回 `await`（至少不丢写）。
  */
-async function scheduleKvWrite(id: string, data: DailyData): Promise<void> {
+async function scheduleKvWrite(def: IndexDef, data: DailyData): Promise<void> {
   const cf = await cfWorkers()
   const kv = cf?.env?.DAILY_DATA
   if (!cf || !kv) return
-  const task = putKv(kv, id, data).catch(() => {
+  const task = putKv(kv, def, data).catch(() => {
     /* 写失败不影响主流程：下一次实时抓取成功还有机会写 */
   })
   try {
@@ -469,8 +493,8 @@ export async function loadDaily(indexId: string): Promise<DailyData> {
   if (live) {
     memory.set(def.id, { at: Date.now(), data: live })
     await writePlatformCache(def.id, live)
-    // 异步写 KV，不阻塞响应；只在末日推进时真写（见 putKv）
-    await scheduleKvWrite(def.id, live)
+    // 异步写 KV，不阻塞响应；只在（末日, 收盘价）变化时真写（见 putKv）
+    await scheduleKvWrite(def, live)
     return live
   }
 
@@ -506,6 +530,9 @@ export async function cachedJson<T>(
   if (memo && Date.now() - memo.at < ttlSeconds * 1000) return memo.value as T
 
   const cache = cfCache()
+  // v11: 缓存 key 里加上「末根收盘价」（见 service.ts 的 CACHE_VERSION 注释）——
+  //      payload 结构没变，但同一交易日内盘中价一变 key 就得变，
+  //      否则会把当天第一次算出来的值钉住一整天
   // v10: 行动水位重标（两半段都要 ≥+3pp），四只 A 股指数的 action 值变了
   // v9: 同类位置改 episode 级口径 + 95% 置信区间（着色改看区间，不看点估计）；
   //     OverviewRow 的 analogSamples 拆成 analogDays/analogEpisodes，HorizonStat 加 wins/n
@@ -516,7 +543,7 @@ export async function cachedJson<T>(
   // v6: 兜底链加 KV 层，DataMeta.source 多出 'cached' 状态
   // v5: payload 结构变更（SignalLevel 去 actionable、改拎 waterTriggered）
   // v4: 同行位置改展示超额（excess20）而非裸胜率
-  const url = `https://deviation-monitor.internal/payload/v10/${key}`
+  const url = `https://deviation-monitor.internal/payload/v11/${key}`
   if (cache) {
     try {
       const hit = await cache.match(url)

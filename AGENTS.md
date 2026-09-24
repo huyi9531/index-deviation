@@ -21,6 +21,8 @@ src/
                         chartUrl 外部走势页）。不 import 任何数据，客户端可安全引用。加指数从这里开始。
     types.ts            领域类型 + 载荷类型 + ERAS_US/ERAS_CN/ERAS_HK/ERAS_JP/RANGES 常量
     series.ts           纯计算：CSV 解析、均线、对数偏离度（同构，可进客户端）
+    calendar.ts         纯计算：各市场当地日期/小时（Intl 时区）+ 砍掉「还没收盘」的末根 K 线
+                        —— 兜底 KV 不许存盘中价，见架构第 13 条
     stats.ts            纯统计：阈值扫描、baselineRates、复归速度、currentStatus、
                         neighborhoodStats（同类位置统计）
     queries.ts          载荷拼装（同构）+ activeErasFor / buildOverviewRow
@@ -59,7 +61,8 @@ notify/                 ★ 独立的触发通知 worker（不属于站点构建
 | `node scripts/verify.mjs --base=<url>` | 从 CSV 独立复算并与 `/api/:id` 对拍 |
 | `node .smoke/calibrate.mjs` | 行动水位标定（**只读**，不写 registry）：默认出报告，`--check` 与 registry 对拍，`--grade-current` 给现有值定级，`--scenarios` 换门槛看剩多少格 |
 | `node .smoke/contrast.mjs` | 「偏离度 vs 等频纯跌幅」对照表（`/method` 的 03.5 小节由它生成，改数据后重跑并更新那张静态表） |
-| `node .smoke/notify-check.mjs` | 通知 worker 状态机自检（**全程离线**，九场景断言，约 60s） |
+| `node .smoke/check-calendar.mjs` | 「哪根 K 线算收盘了」的纯函数自检（**离线**，19 条断言，毫秒级） |
+| `node .smoke/notify-check.mjs` | 通知 worker 状态机自检（**全程离线**，十五场景断言，约 90s） |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
@@ -137,11 +140,18 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
    | 位置 | 缓存的东西 | 什么时候递增 |
    | --- | --- | --- |
-   | `service.ts` 的 `CACHE_VERSION`（现值 10） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
-   | `source.server.ts` 的 `payload/vN`（现值 v8） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
+   | `service.ts` 的 `CACHE_VERSION`（现值 13） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
+   | `source.server.ts` 的 `payload/vN`（现值 v11） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
    | `source.server.ts` 的 `daily-vN`（现值 v3） | Cache API 里的**原始 CSV 数据** | **只有 DailyData 结构或数据口径变了才动** |
 
    漏掉前两个，TTL 20 分钟内旧 payload 会一直被命中，表现为「修复没生效」。
+
+   ⚠️ **缓存 key 里必须带「末根收盘价」**（`service.ts` 的 `loadBundle`，2026-09-24 补）。
+   原来是 `指数 + 数据末日 + source` —— 盘中每 20 分钟重抓一次，这三项一整天都不变，
+   只有收盘价在动，于是 `bundles` 会把当天第一次算出的值钉住一整天。实测：同一秒内
+   `/api/n225` 返回两个值（66169.28 fetchedAt 01:04 / 66185.89 fetchedAt 01:24），
+   **两个都标 live**，页面看不出差别；通知落在哪个 isolate 上就拿到哪个值。
+   加上收盘价后 key 随数据变，收盘后收盘价不再变 → key 稳定，不额外重算。
 
    注：新增指数本身会自然产生新 key（payload 是按 `indexId + 末日 + source` 分桶的），
    但 `CACHE_VERSION` 仍要递增 —— 它同时是总览页与详情页共用的缓存前缀，
@@ -299,8 +309,20 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     （总览页 Tag、详情页一句话说明）—— 兜底数据冒充实时是诚实性问题。
     为什么要有 KV 层：内置快照是构建产物，只在重新部署时才变，所以只用它兜底
     等于「实时源挂了就一直显示上次部署那天的数据」。KV 把兜底基准改成「上次成功抓取」。
-    两个坑：①KV 写只有 **lastDate 推进时**才真写（免费额度 1000 写/天，不去重
-    会到 504 写/天）；②`cloudflare:workers` 的 import 必须带 `@ts-ignore` ——
+
+    ⚠️ **KV 里存的必须是「已收盘」的那根 K 线，不能是盘中价**（2026-09-24 修）。
+    实时源在盘中就会把当天那根日线放进返回里，它的「收盘价」只是当时的现价。
+    旧实现按「lastDate 推进」去重，于是存下的是当天**第一次**抓到的盘中价，
+    之后一整天不再更新：实测线上 KV 里是 9/23 10:00 的盘中价（沪深300 4532.28
+    vs 真实收盘 4517.28，中证A500 5616.10 vs 5596.18）。危害不止是数字不准 ——
+    创业板指 / 科创50 的 60 日水位都是 −4%，用盘中价算是 −3.97 / −3.74（不触发），
+    用真实收盘算是 −4.15 / −4.13（触发），**判定会翻面**。
+    现在写入前先调 `calendar.ts` 的 `dropIncompleteLastBar()` 砍掉没收盘的末根，
+    去重键也改成（末日, 末根收盘价）：盘中全程不写、收盘后写一次，~10 写/天，
+    旧记录（末日相同但收盘价不同）会在下一次成功抓取时自愈。
+
+    两个坑：①KV 写只在（末日, 收盘价）变化时才真写（免费额度 1000 写/天，
+    不做去重会到 720 写/天）；②`cloudflare:workers` 的 import 必须带 `@ts-ignore` ——
     模块声明来自 `wrangler types` 生成的 `worker-configuration.d.ts`，而它在
     `.gitignore` 里。（2026-09-22 复核：把该文件移走后 `tsc --noEmit` 实测零错误，
     所以「干净仓库会挂」这句现在不成立；但新增 `*.server.ts` 时仍别依赖那个文件里的
@@ -330,13 +352,14 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 15. **触发通知是独立的 Cron worker，不是站点的一部分**。`notify/`（`index.ts` +
     `wrangler.jsonc`）跑在自己的 worker `index-deviation-notify` 上，每工作日
-    UTC 01:00（北京 09:00）读一次 `/api/all`，**只在触发状态发生变化时**推送到微信。
+    UTC 02:00 与 07:00（北京 10:00 与 15:00）各读一次 `/api/all`，
+    **只在触发状态发生变化时**推送到微信。
 
     为什么必须独立：站点 worker 的 `main` 是 `@tanstack/react-start/server-entry`
     （框架托管入口），没有地方挂 `scheduled` handler。所以它只依赖一个公开 HTTP 接口，
     不 import 站点任何代码（也解析不了 `~/*` 别名），三个格式化函数因此手抄了一份。
 
-    五条不能改的约束（细节与理由写在 `notify/index.ts` 文件头）：
+    六条不能改的约束（细节与理由写在 `notify/index.ts` 文件头）：
     ①「是否触发」直接用接口的 `actionable`，**不许在 notify 里重算** —— 那会造出
     第二套判定，站点刚为同类问题返工过；②**同一件事最多推 2 次** —— 状态变化时推第 1 条，
     下一个时间点若仍未变再推 1 条「再次提醒」，之后静默；计数存 KV 的 `pushes`，
@@ -347,6 +370,17 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     一次网络抖动就会把「新触发」记成已通知，通知永久丢失；⑤所有出网请求必须带
     `AbortSignal.timeout` —— 实测网络挂起时 `fetch` 会一直挂着，整个 cron 卡死且毫无日志。
 
+    ⚠️ **第六条（2026-09-24 加）：数据不可信时宁可不报。** `/api/all` 每个指数都带
+    `meta.source`（`live` / `cached` / `snapshot`）与 `meta.fetchedAt`。判定前先过
+    `trusted()`：`source !== 'live'`、或 fetchedAt 超过 3 小时（防「标着 live 但是旧值」
+    那类 bug）→ **不参与判定，沿用上次已知状态**（既不报「新触发」也不报「已解除」），
+    状态消息只报可信指数的变化、并加一行尾注说明有几个没判。
+    线上假信号就是这么来的：东财源被按路径封 → A 股全退到兜底 → 兜底里是前一日盘中价
+    → 创业板指/科创50 的判定翻面 → 10:00 那次 cron 推一条假的「已解除 2 个」。
+    另外：源挂掉时单独推一条「数据源异常」提醒（20 小时冷却，存 KV 的 `staleNotifiedAt`）
+    —— **静默不等于正常**，但也不能每个 cron 都推。
+    「再次提醒」也受这条约束：它说的是「现在还在水位下」，数据不可信就不说。
+
     另一个已定的行为：**提醒只在「当前确实有指数在水位下」时发** —— 最后一条若是
     「已解除」、现在一个都不在，再提醒一次「当前触发 0 个」是纯噪声。
 
@@ -354,7 +388,10 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     `MAX_PUSHES`，然后重新部署。
 
     自检：`node .smoke/notify-check.mjs`（全程离线，不发真微信，可重复跑）。
-    改通知逻辑后必跑；改文案也要跑，它断言了九种状态迁移。
+    改通知逻辑后必跑；改文案也要跑，它断言了十五种状态迁移 —— 其中 ⑩~⑮ 专测
+    「数据不可信」那几条（含 ⑬：已触发指数退成不触发的缓存数据时**不得**推「已解除」）。
+    写新断言时记得它可以配 `workerNot: [/正则/]` 做反向断言，否则「不该推」这类
+    用例只能靠推送次数间接验证。
 
 ### 新增一个指数（最短路径）
 

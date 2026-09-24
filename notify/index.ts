@@ -10,7 +10,7 @@
  * `@tanstack/react-start/server-entry`（框架托管入口，见根 wrangler.jsonc），
  * 没有地方挂 scheduled handler。所以这里与站点解耦，只依赖一个公开 HTTP 接口。
  *
- * 五条设计约束（都是踩过的坑，别改）：
+ * 六条设计约束（都是踩过的坑，别改）：
  *
  * 1. **判定「是否触发」的口径不在本文件里。** 直接用接口返回的 `actionable` ——
  *    它的唯一真相来源是站点 `src/lib/indices/stats.ts` 的 `waterTriggered()`。
@@ -40,6 +40,17 @@
  *    （wrangler 不解析它）。三个格式化小函数因此在这里手抄了一份，
  *    真相来源是 `src/lib/format.ts`，改那边记得同步这里。
  *
+ * 6. **数据不可信时宁可不报。** `/api/all` 每个指数都带 `meta.source`
+ *    （`live` / `cached` / `snapshot`）与 `meta.fetchedAt`：`cached` = 站点刚才是从
+ *    KV 兜底拿的（实时源挂了），`snapshot` = 构建时的内置快照。这类数据**不参与判定**
+ *    —— 它的值可能是盘中价甚至前一天的，拿它推「新触发 / 已解除」就是假信号。
+ *    2026-09-24 实测踩到：东财源被按路径封，A 股 5 个指数全退到兜底，而兜底里存的
+ *    是前一日 10:00 的盘中价 —— 创业板指 / 科创50 的 −4% 水位判定因此翻面，
+ *    10:00 那次 cron 会推一条假的「已解除 2 个」。
+ *    处理办法：不可信的指数**沿用上次已知状态**（既不推进也不判定），状态消息照常只报
+ *    可信指数的变化；另外单独推一条「数据源异常」提醒（20 小时冷却一次），
+ *    免得静默被误读成「一切正常」。
+ *
  * 与站点的唯一契约是 `/api/all` 的响应结构，见 `src/routes/api.$indexId.ts`
  * 与 `src/lib/indices/service.ts` 的 `alertStateAll()`。
  */
@@ -63,6 +74,24 @@ const MAX_PUSHES = 2
  * 加了超时后失败变成「10s 后抛错 → 日志留痕 → 不写 KV → 下个 cron 重试」。
  */
 const FETCH_TIMEOUT_MS = 10_000
+
+/**
+ * 数据可信的年龄上限。
+ *
+ * `source === 'live'` 已经隐含「≤ 20 分钟」（实时源那层的 TTL），这里再加一道年龄闸门，
+ * 防的是「标着 live 但值是旧的」那类 bug：2026-09-24 实测过 —— `bundles` 缓存把当天
+ * 第一次算出的值钉住一整天，同一秒内 `/api/n225` 会返回 66169.28 与 66185.89 两个值，
+ * 两个都标 live，用户看不出差别。3 小时足够宽松，只在真出问题时才拦。
+ */
+const MAX_DATA_AGE_MS = 3 * 60 * 60 * 1000
+
+/**
+ * 「数据源异常」提醒的冷却：20 小时。
+ *
+ * 一天最多一条：源挂掉时每个 cron 都推一条就是刷屏，而完全不说又会让用户
+ * 把「没消息」误读成「一切正常」。
+ */
+const STALE_NOTICE_COOLDOWN_MS = 20 * 60 * 60 * 1000
 
 /**
  * KV 的结构类型。
@@ -114,6 +143,8 @@ interface ApiIndexState {
   dev200: number
   actionable: boolean
   flags: Flag[]
+  /** 数据来源与抓取时刻。判定前必须先看它，见文件头第 6 条 */
+  meta?: { source?: string; fetchedAt?: string }
 }
 
 interface ApiAllPayload {
@@ -132,6 +163,8 @@ interface AlertState {
    * 状态一变就归零重算，所以它是「同一件事」的计数，不是「今天」的计数。
    */
   pushes: number
+  /** 上次推「数据源异常」提醒的时刻（UTC ISO），用于冷却。老记录里没有这个字段 */
+  staleNotifiedAt?: string
 }
 
 // ── 格式化：手抄自 src/lib/format.ts（那边是真相来源，改动同步两处）──────────────
@@ -154,6 +187,37 @@ function fmtDate(ymd: number): string {
   if (!Number.isFinite(ymd)) return '—'
   const s = String(ymd)
   return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`
+}
+
+/**
+ * ISO 时刻 → 北京时间的 `MM-DD HH:mm`。
+ *
+ * 站点的 `fetchedAt` 是 UTC ISO 串，**不能直接切字符串当本地时间用**（差 8 小时，
+ * 凌晨那几个小时会跨日）。北京时间没有夏令时，固定 +8 即可。
+ */
+function fmtBeijing(iso: string | undefined): string {
+  const t = Date.parse(iso ?? '')
+  if (!Number.isFinite(t)) return '未知'
+  const s = new Date(t + 8 * 3600 * 1000).toISOString()
+  return `${s.slice(5, 10)} ${s.slice(11, 16)}`
+}
+
+/**
+ * 该指数的数据是否可信到能拿来做判定。
+ *
+ * 缺 `meta` 的响应按不可信处理 —— 宁可不说，也不拿不确定的数据报警。
+ */
+function trusted(i: ApiIndexState): boolean {
+  const m = i.meta
+  if (!m || m.source !== 'live') return false
+  const at = Date.parse(m.fetchedAt ?? '')
+  return Number.isFinite(at) && Date.now() - at <= MAX_DATA_AGE_MS
+}
+
+/** `meta.source` → 人话。与站点 `Blocks.tsx` / `index.tsx` 的文案同义 */
+const SOURCE_LABEL: Record<string, string> = {
+  cached: '缓存（实时源不可达，用的是上次成功抓取）',
+  snapshot: '内置离线快照（实时源不可达且没有缓存）',
 }
 
 // ── 取数与推送 ──────────────────────────────────────────────────────────
@@ -259,6 +323,8 @@ function buildMessage(a: {
   triggeredCount: number
   total: number
   date: number
+  /** 本轮因数据源异常未参与判定的指数个数，>0 时加一行尾注 */
+  staleCount: number
 }): { text: string; desp: string } {
   const lines: string[] = []
   let text: string
@@ -281,7 +347,7 @@ function buildMessage(a: {
     const i = a.byId.get(id)
     lines.push(`已回到水位之上：${i ? describe(i) : id}`, `${a.siteBase}/i/${id}`, '')
   }
-  lines.push(`数据 ${fmtDate(a.date)}`)
+  lines.push(...staleFooter(a.staleCount), `数据 ${fmtDate(a.date)}`)
   return { text, desp: lines.join('\n').trimEnd() }
 }
 
@@ -296,11 +362,50 @@ function buildReminder(a: {
   current: ApiIndexState[]
   total: number
   date: number
+  staleCount: number
 }): { text: string; desp: string } {
   const text = `偏离度看板 · 再次提醒 · 当前触发 ${a.current.length} 个`
   const lines: string[] = [`当前触发 ${a.current.length} / ${a.total} 个指数`, '']
   for (const i of a.current) {
     lines.push(describe(i), `${a.siteBase}/i/${i.indexId}`, '')
+  }
+  lines.push(...staleFooter(a.staleCount), `数据 ${fmtDate(a.date)}`)
+  return { text, desp: lines.join('\n').trimEnd() }
+}
+
+/**
+ * 状态消息的尾注：本轮有指数因数据源异常未参与判定。
+ *
+ * 不写这行的话，用户会把「本次只报了 1 个变化」误读成「全部 10 个都判过了」。
+ */
+function staleFooter(staleCount: number): string[] {
+  return staleCount > 0 ? [`另有 ${staleCount} 个指数本轮数据源异常、未参与判定`] : []
+}
+
+/**
+ * 「数据源异常」提醒：本轮有指数取不到实时数据，判定沿用上次状态。
+ *
+ * 这条消息存在的意义：**静默不等于正常**。没有它的话，实时源挂掉的那些天里
+ * 用户收不到任何消息，会误以为「一直没触发」。20 小时冷却一次，不刷屏。
+ */
+function buildStaleNotice(a: {
+  siteBase: string
+  stale: ApiIndexState[]
+  total: number
+  date: number
+}): { text: string; desp: string } {
+  const text = `偏离度看板 · 数据源异常 ${a.stale.length} 个指数本轮未判定`
+  const lines: string[] = [
+    `这 ${a.stale.length} / ${a.total} 个指数本轮取不到实时数据，判定沿用上次状态（**不代表它们现在一定在水位下**）：`,
+    '',
+  ]
+  for (const i of a.stale) {
+    const src = SOURCE_LABEL[i.meta?.source ?? ''] ?? `未知来源（${i.meta?.source ?? '无 meta'}）`
+    lines.push(
+      `${i.name} · ${src} · 上次抓取 ${fmtBeijing(i.meta?.fetchedAt)}（北京）`,
+      `${a.siteBase}/i/${i.indexId}`,
+      '',
+    )
   }
   lines.push(`数据 ${fmtDate(a.date)}`)
   return { text, desp: lines.join('\n').trimEnd() }
@@ -310,11 +415,16 @@ function buildReminder(a: {
 
 async function runOnce(env: Env): Promise<void> {
   const payload = await fetchAll(env)
-  const current = payload.indices.filter((i) => i.actionable)
   const prev = await readState(env)
   const firstRun = prev === null
-
   const prevIds = new Set(prev?.triggered ?? [])
+
+  // 不可信的指数（缓存 / 快照 / 值太旧）本轮不参与判定，沿用上次已知状态：
+  // 既不把它们当「新触发」，也不把它们当「已解除」。理由见文件头第 6 条。
+  const stale = payload.indices.filter((i) => !trusted(i))
+  const current = payload.indices.filter((i) =>
+    trusted(i) ? i.actionable : prevIds.has(i.indexId),
+  )
   const currentIds = new Set(current.map((i) => i.indexId))
   const newly = current.filter((i) => !prevIds.has(i.indexId))
   const releasedIds = [...prevIds].filter((id) => !currentIds.has(id))
@@ -324,48 +434,85 @@ async function runOnce(env: Env): Promise<void> {
   const pushes = changed ? 0 : (prev?.pushes ?? 0)
   const remaining = MAX_PUSHES - pushes
 
-  if (!changed && remaining <= 0) {
-    console.log(
-      `[notify] 状态未变且已推 ${pushes} 次（上限 ${MAX_PUSHES}），静默（当前触发 ${currentIds.size}/${payload.indices.length}）`,
-    )
-    return
-  }
-  // 最后一条是「已解除」、现在一个都不在水位下时，再提醒一次「当前触发 0 个」是纯噪声
-  if (!changed && current.length === 0) {
-    console.log('[notify] 状态未变且当前无触发，不提醒')
-    return
-  }
+  const lastNoticeAt = prev?.staleNotifiedAt
+  const noticeDue =
+    stale.length > 0 &&
+    (!lastNoticeAt || Date.now() - Date.parse(lastNoticeAt) > STALE_NOTICE_COOLDOWN_MS)
 
   const byId = new Map(payload.indices.map((i) => [i.indexId, i]))
   const date = payload.indices[0]?.date ?? 0
-  const { text, desp } = changed
-    ? buildMessage({
-        siteBase: env.SITE_BASE,
-        firstRun,
-        highlight: firstRun ? current : newly,
-        releasedIds,
-        byId,
-        triggeredCount: currentIds.size,
-        total: payload.indices.length,
-        date,
-      })
-    : buildReminder({
-        siteBase: env.SITE_BASE,
-        current,
-        total: payload.indices.length,
-        date,
-      })
+
+  // 本轮要不要推状态消息（变了 → 报变化；没变但在水位下 → 提醒一次；否则静默）
+  let msg: { text: string; desp: string } | null = null
+  if (changed) {
+    msg = buildMessage({
+      siteBase: env.SITE_BASE,
+      firstRun,
+      highlight: firstRun ? current : newly,
+      releasedIds,
+      byId,
+      triggeredCount: currentIds.size,
+      total: payload.indices.length,
+      date,
+      staleCount: stale.length,
+    })
+  } else if (remaining <= 0) {
+    console.log(
+      `[notify] 状态未变且已推 ${pushes} 次（上限 ${MAX_PUSHES}），静默（当前触发 ${currentIds.size}/${payload.indices.length}）`,
+    )
+  } else if (current.length === 0) {
+    // 最后一条是「已解除」、现在一个都不在水位下时，再提醒一次「当前触发 0 个」是纯噪声
+    console.log('[notify] 状态未变且当前无触发，不提醒')
+  } else if (stale.length > 0) {
+    // 提醒说的是「这些指数现在还在水位下」，得基于实时数据才敢说
+    console.log(`[notify] 状态未变，但有 ${stale.length} 个指数数据源异常，跳过提醒`)
+  } else {
+    msg = buildReminder({
+      siteBase: env.SITE_BASE,
+      current,
+      total: payload.indices.length,
+      date,
+      staleCount: 0,
+    })
+  }
+
+  if (stale.length > 0) {
+    console.log(
+      `[notify] 数据源异常 ${stale.length} 个：${stale.map((i) => `${i.indexId}(${i.meta?.source ?? '无 meta'})`).join(', ')}`,
+    )
+  }
+  // 状态消息里会带一行尾注（见 staleFooter）。把尾注内容也打进日志：
+  // 否则「消息里到底写没写这行」只能靠读 KV 或看微信，自检断言不到
+  if (msg && stale.length > 0) {
+    console.log(`[notify] 消息尾注：${staleFooter(stale.length).join('；')}`)
+  }
+  if (!msg && !noticeDue) return
 
   // 顺序不能反：先推、后写 KV。push 抛错时 KV 保持旧值，下次 cron 重试同一批变化。
-  await push(env, text, desp)
+  let staleNotifiedAt = prev?.staleNotifiedAt
+  if (noticeDue) {
+    const notice = buildStaleNotice({
+      siteBase: env.SITE_BASE,
+      stale,
+      total: payload.indices.length,
+      date,
+    })
+    await push(env, notice.text, notice.desp)
+    staleNotifiedAt = new Date().toISOString()
+    console.log(`[notify] 已投递数据源异常提醒：${notice.text}`)
+  }
+  if (msg) {
+    await push(env, msg.text, msg.desp)
+    console.log(
+      `[notify] 已投递（第 ${pushes + 1}/${MAX_PUSHES} 次）：${msg.text}｜触发 ${currentIds.size} 个：${[...currentIds].sort().join(',') || '无'}`,
+    )
+  }
   await writeState(env, {
     triggered: [...currentIds].sort(),
     updatedAt: new Date().toISOString(),
-    pushes: pushes + 1,
+    pushes: msg ? pushes + 1 : pushes,
+    staleNotifiedAt,
   })
-  console.log(
-    `[notify] 已投递（第 ${pushes + 1}/${MAX_PUSHES} 次）：${text}｜触发 ${currentIds.size} 个：${[...currentIds].sort().join(',') || '无'}`,
-  )
 }
 
 export default {

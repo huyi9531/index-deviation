@@ -4,7 +4,7 @@
  * 全程离线：`SITE_BASE` 与 `XTUIS_ENDPOINT` 都指向本地桩，**不会真的往微信发消息**，
  * 也不会打线上接口。所以可以随便重复跑。
  *
- * 覆盖九个分支（这些分支靠等线上真实状态变化是等不到的）：
+ * 覆盖十五个分支（这些分支靠等线上真实状态变化是等不到的）：
  *   ① 首次运行（KV 无状态）→ 必须发「监控已启用」，计数 = 1
  *   ② 状态未变            → 必须发「再次提醒」，计数 = 2
  *   ③ 状态仍未变          → 必须静默（同一件事最多 2 次）
@@ -14,6 +14,17 @@
  *   ⑦ 回到 ⑤ 的状态       → 必须静默 → 反证 ⑥ 没写 KV（否则计数会归零而重新提醒）
  *   ⑧ 全部解除            → 必须发「已解除」，计数归零
  *   ⑨ 状态未变且无触发     → 必须静默（不提醒「当前触发 0 个」这种纯噪声）
+ *   ⑩ 触发中的指数退成缓存数据 → 只准推「数据源异常」，**不准推「新触发」**
+ *   ⑪ 同一指数恢复实时且真触发 → 必须报「新触发」→ 反证 ⑩ 没把状态推进
+ *   ⑫ 又退成缓存数据       → 异常提醒冷却中不重复推，且跳过「再次提醒」
+ *   ⑬ 已触发指数退成「不触发的缓存数据」→ **不准推「已解除」**（2026-09-24 线上的假信号就是它）
+ *   ⑭ 恢复实时且真的不触发 → 才报「已解除」→ 反证 ⑬ 没把状态推进
+ *   ⑮ 可信指数变化 + 同时有指数数据源异常 → 消息要带尾注，不能装作「全都判过了」
+ *
+ * ⑩~⑭ 靠桩里的 `meta.source` / `meta.fetchedAt` 驱动（真实 `/api/all` 每个指数都带）。
+ * 背景：2026-09-24 东财源被按路径封，A 股 5 个指数全退到 KV 兜底，而兜底里存的是
+ * 前一日 10:00 的**盘中价** —— 创业板指 / 科创50 的 −4% 水位判定因此翻面，
+ * 10:00 那次 cron 会推一条假的「已解除 2 个」。
  *
  * 用法：node .smoke/notify-check.mjs
  *
@@ -53,6 +64,8 @@ const entry = (indexId, name, close, dev60, dev200, a60, a200) => ({
   close,
   dev60,
   dev200,
+  // 真实响应里每个指数都带 meta；worker 靠它判断数据可不可信
+  meta: { source: 'live', fetchedAt: new Date().toISOString() },
   actionable: (a60 !== null && dev60 <= a60) || (a200 !== null && dev200 <= a200),
   flags: [
     {
@@ -82,6 +95,16 @@ const wrap = (indices) => ({
 const STAR50_HIT = entry('star50', '科创50', 1665.04, -4.34, 5.25, -4, -16)
 const HSTECH_HIT = entry('hstech', '恒生科技', 4438.21, -8.08, -12.1, -8, -20)
 const SP500 = entry('sp500', '标普500', 7764.7, 2.15, 7.72, -7, -10)
+/** 同一根条目、但处在水位之上（用来测「解除」侧） */
+const STAR50_SAFE = entry('star50', '科创50', 1680.5, -3.6, 5.2, -4, -16)
+/**
+ * 把一条数据换成「站点刚才是从 KV 兜底拿的」：`source=cached` + 26 小时前的抓取时刻。
+ * 这正是 2026-09-24 线上 A 股那 5 个指数的真实形态。
+ */
+const asCached = (e) => ({
+  ...e,
+  meta: { source: 'cached', fetchedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString() },
+})
 
 const scenarios = [
   {
@@ -148,6 +171,53 @@ const scenarios = [
     http: 200,
     worker: [/当前无触发，不提醒/],
     pushes: 0,
+  },
+  {
+    name: '⑩ 触发中的指数退成缓存数据 → 只推「数据源异常」，不推「新触发」',
+    payload: wrap([asCached(STAR50_HIT), SP500]),
+    http: 200,
+    // ⑨ 结束时状态是「无触发」；若误信缓存数据，这里会推「新触发 1 个」
+    worker: [/数据源异常 1 个/, /已投递数据源异常提醒/],
+    workerNot: [/新触发/],
+    pushes: 1,
+  },
+  {
+    name: '⑪ 同一指数恢复实时且确实触发 → 报「新触发」（反证 ⑩ 没推进状态）',
+    payload: wrap([STAR50_HIT, SP500]),
+    http: 200,
+    worker: [/已投递（第 1\/2 次）.*新触发 1 个/],
+    pushes: 1,
+  },
+  {
+    name: '⑫ 又退成缓存数据 → 冷却中不重复推异常提醒，且跳过「再次提醒」',
+    payload: wrap([asCached(STAR50_HIT), SP500]),
+    http: 200,
+    worker: [/跳过提醒/],
+    workerNot: [/已投递/],
+    pushes: 0,
+  },
+  {
+    name: '⑬ 已触发指数退成「不触发的缓存数据」→ 不得推「已解除」',
+    payload: wrap([asCached(STAR50_SAFE), SP500]),
+    http: 200,
+    // 2026-09-24 线上假信号：兜底里存的是盘中价，把「触发」读成了「不触发」
+    worker: [/跳过提醒/],
+    workerNot: [/已解除/],
+    pushes: 0,
+  },
+  {
+    name: '⑭ 恢复实时且真的不触发 → 才报「已解除」（反证 ⑬ 没把状态推进）',
+    payload: wrap([STAR50_SAFE, SP500]),
+    http: 200,
+    worker: [/已投递（第 1\/2 次）.*已解除 1 个/],
+    pushes: 1,
+  },
+  {
+    name: '⑮ 可信指数变化 + 同时有指数数据源异常 → 消息要带尾注',
+    payload: wrap([asCached(STAR50_SAFE), HSTECH_HIT, SP500]),
+    http: 200,
+    worker: [/已投递（第 1\/2 次）.*新触发 1 个/, /消息尾注：另有 1 个指数本轮数据源异常/],
+    pushes: 1,
   },
 ]
 
@@ -240,6 +310,9 @@ try {
     if (pushes !== sc.pushes) problems.push(`推送次数期望 ${sc.pushes}，实得 ${pushes}`)
     for (const re of sc.worker) {
       if (!re.test(wLines)) problems.push(`worker 日志未匹配 ${re}`)
+    }
+    for (const re of sc.workerNot ?? []) {
+      if (re.test(wLines)) problems.push(`worker 日志不该匹配 ${re}`)
     }
     results.push({ name: sc.name, problems })
   }

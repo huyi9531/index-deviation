@@ -65,7 +65,10 @@ interface Bundle {
 //      算出来的值钉住一整天：实测 2026-09-24 同一秒内 /api/n225 会返回两个值
 //      （66169.28 fetchedAt 01:04 / 66185.89 fetchedAt 01:24），而两个都标 live，
 //      用户看不出差别。收盘价不变时 key 也不变（收盘后不再重算，不白烧 CPU）
-const CACHE_VERSION = 13
+// v14: OverviewRow 加 `fetchedAt`（总览 Hero 展示「数据抓取于 …」窗口）——
+//      **载荷结构变更**，与 payload/vN 同步递增，否则 20 分钟 TTL 内旧 payload 里
+//      没有这个字段，新页面拿不到新鲜度行
+const CACHE_VERSION = 14
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 

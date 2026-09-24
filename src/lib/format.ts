@@ -49,12 +49,32 @@ export function fmtMonth(ymd: number): string {
   return `${s.slice(0, 4)}/${s.slice(4, 6)}`
 }
 
-/** ISO → 2026-09-10 14:32 */
+/**
+ * ISO → 2026-09-10 14:32（**北京时间**）。
+ *
+ * ⚠️ 不许用 `new Date(iso).getHours()` 这类「运行时本地时区」的取法（2026-09-24 修）：
+ * 服务器跑在 Cloudflare Worker 上，运行时本地时区是 UTC —— 实测页面上的
+ * 「上次抓取 2026-09-23 02:00」实际是北京时间 10:00，整整差 8 小时；
+ * 而客户端重渲染时又会用浏览器本地时区，与 SSR 的值对不上（hydration 不一致）。
+ * 北京时间无夏令时，固定 +8 即可；需要更完整的时区逻辑时用 `calendar.ts` 的 Intl 写法。
+ */
 export function fmtDateTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return '—'
+  const s = new Date(t + 8 * 3600 * 1000).toISOString()
+  return `${s.slice(0, 10)} ${s.slice(11, 16)}`
+}
+
+/**
+ * ISO 时刻区间 → `2026-09-24 11:20–11:23`（同日时第二段省略日期；两端相同时只给一个）。
+ * 总览页 Hero 的「数据抓取」窗口用它 —— 多个指数的抓取时刻不同，只给一个会歪曲新鲜度。
+ */
+export function fmtDateTimeRange(fromIso: string, toIso: string): string {
+  const a = fmtDateTime(fromIso)
+  const b = fmtDateTime(toIso)
+  if (a === '—' || b === '—') return a === '—' ? b : a
+  if (a === b) return a
+  return a.slice(0, 10) === b.slice(0, 10) ? `${a}–${b.slice(11)}` : `${a}–${b}`
 }
 
 /** 相对时长："12 分钟前" */

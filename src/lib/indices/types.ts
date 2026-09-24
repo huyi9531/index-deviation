@@ -512,6 +512,8 @@ export interface OverviewRow {
   /** 近一年 200 日偏离度（抽样，画迷你线用） */
   spark: number[]
   source: DataMeta['source']
+  /** 本次数据的抓取时刻（ISO，UTC）；总览页 Hero 的「数据抓取」窗口由它聚合 */
+  fetchedAt: string
 }
 
 export interface OverviewPayload {

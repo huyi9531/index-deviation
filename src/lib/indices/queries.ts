@@ -102,16 +102,6 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100
 }
 
-/** 分位（线性插值）。sorted 必须已升序 */
-function quantile(sorted: number[], q: number): number {
-  if (!sorted.length) return Number.NaN
-  const pos = (sorted.length - 1) * q
-  const lo = Math.floor(pos)
-  const hi = Math.ceil(pos)
-  if (lo === hi) return sorted[lo]
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo)
-}
-
 function marksFor(s: ComputedSeries, from: number): ChartMarks {
   const at = (i: number, values: number[]) => ({
     date: s.dates[i],
@@ -346,6 +336,7 @@ export function buildOverviewRow(
     signal: status.signal,
     spark: sparkFor(s, 'dev200', 260, 96),
     source: meta.source,
+    fetchedAt: meta.fetchedAt,
   }
 }
 

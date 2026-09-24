@@ -75,11 +75,12 @@ function pctTone(pct: number): SignalTone {
  */
 /**
  * 数据来源的一句话说明。三种状态都必须显式写出来 —— 兜底数据冒充实时是诚实性问题。
- * cached 要带出抓取时刻：它是「上次成功抓取」，可能已经是几小时前；
+ * live 与 cached **都**带出抓取时刻（北京时间）：页面看着都有数，但新旧可能差一天，
+ * 不写出来用户没法自己判断新不新。
  * snapshot 不带时刻，因为它的 fetchedAt 是「本次读快照的时间」而不是数据生成时间。
  */
 function sourceNote(meta: DataMeta): string {
-  if (meta.source === 'live') return ' · 实时'
+  if (meta.source === 'live') return ` · 实时（抓取于 ${fmtDateTime(meta.fetchedAt)}）`
   if (meta.source === 'cached') return ` · 缓存（上次抓取 ${fmtDateTime(meta.fetchedAt)}）`
   return ' · 离线快照'
 }

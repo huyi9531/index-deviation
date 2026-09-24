@@ -505,6 +505,7 @@ export async function cachedJson<T>(
   if (memo && Date.now() - memo.at < ttlSeconds * 1000) return memo.value as T
 
   const cache = cfCache()
+  // v12: OverviewRow 加 `fetchedAt`（载荷结构变更，与 service.ts 的 CACHE_VERSION 同步）
   // v11: 缓存 key 里加上「末根收盘价」（见 service.ts 的 CACHE_VERSION 注释）——
   //      payload 结构没变，但同一交易日内盘中价一变 key 就得变，
   //      否则会把当天第一次算出来的值钉住一整天
@@ -518,7 +519,7 @@ export async function cachedJson<T>(
   // v6: 兜底链加 KV 层，DataMeta.source 多出 'cached' 状态
   // v5: payload 结构变更（SignalLevel 去 actionable、改拎 waterTriggered）
   // v4: 同行位置改展示超额（excess20）而非裸胜率
-  const url = `https://deviation-monitor.internal/payload/v11/${key}`
+  const url = `https://deviation-monitor.internal/payload/v12/${key}`
   if (cache) {
     try {
       const hit = await cache.match(url)

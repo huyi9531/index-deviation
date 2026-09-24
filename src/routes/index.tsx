@@ -1,7 +1,15 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { Sparkline } from '~/components/Sparkline'
 import { Card, ChartLink, Tag } from '~/components/ui'
-import { fmtDate, fmtExcess, fmtPct, fmtPoint, excessToneOf, type ExcessTone } from '~/lib/format'
+import {
+  fmtDate,
+  fmtDateTimeRange,
+  fmtExcess,
+  fmtPct,
+  fmtPoint,
+  excessToneOf,
+  type ExcessTone,
+} from '~/lib/format'
 import { MARKET_LABEL, TRIGGER_LABEL, currencySymbol, evidenceOf } from '~/lib/indices/registry'
 import type { EvidenceGrade } from '~/lib/indices/registry'
 import { getOverview } from '~/lib/indices/service'
@@ -107,6 +115,10 @@ function OverviewPage() {
   //  浅水位让两者公开分歧 —— API true、页面 0 个 —— 现已统一到阈值口径）
   const actionable = rows.filter((r) => r.waterTriggered).length
   const lastDate = rows[0]?.date ?? 0
+  // 数据抓取窗口 = 各行 fetchedAt 的最早–最晚（多个指数的抓取时刻不同，
+  // 只给一个会歪曲新鲜度；具体哪行是缓存看行里的 Tag）
+  const fetches = rows.map((r) => r.fetchedAt).sort()
+  const fetchWindow = fetches.length ? fmtDateTimeRange(fetches[0], fetches[fetches.length - 1]) : '—'
 
   return (
     <div className="space-y-9">
@@ -122,6 +134,10 @@ function OverviewPage() {
             十个主要指数
             <span className="mx-2 text-line-strong">—</span>
             全历史胜率统计
+          </p>
+          {/* 新鲜度：一眼看出这一页的数是什么时候抓的（时区规则见 format.ts） */}
+          <p className="mt-1 text-[12.5px] text-muted">
+            数据抓取于 <span className="num">{fetchWindow}</span>（北京时间）
           </p>
         </div>
         <div className="flex items-end gap-7">

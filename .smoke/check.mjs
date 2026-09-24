@@ -43,6 +43,7 @@ const checks = [
       // 东方财富（A 股）」），而这类文案没有断言就没人会发现。
       'Yahoo Finance（美股 / 日本）',
       '腾讯行情（A 股 / 港股）',
+      '数据抓取于',
     ],
     ['道琼斯工业', '罗素2000'],
     200,
@@ -442,6 +443,49 @@ const INDEX_NAMES = [
       (ok
         ? ` ${allJson.indices.length} 个指数的水位格与「值得关注」一致（当前触发 ${hit} 个）`
         : ' ' + problems.join('；')),
+  )
+}
+
+/**
+ * 交叉断言（时区口径）：页面上的抓取时刻必须是**北京时间**（= API 的 fetchedAt + 8h）。
+ *
+ * 为什么值得钉：`fmtDateTime` 曾用「运行时本地时区」取小时 —— Worker 上是 UTC，
+ * 页面显示「2026-09-23 02:00」而真实抓取是北京时间 10:00，整整差 8 小时且无从察觉；
+ * 客户端重渲染时又会用浏览器时区，与 SSR 的值不一致。这里**独立复算**
+ * （fetchedAt + 8h 的 YYYY-MM-DD HH:mm）并要求页面包含它，规则变了就会响。
+ * 只看 live/cached 两种状态：snapshot 不渲染时刻（那是「本次读快照的时间」）。
+ */
+{
+  const allJson = await (await fetch(`${B}/api/all`)).json()
+  const problems = []
+  for (const s of allJson.indices) {
+    if (s.meta?.source === 'snapshot') continue
+    const html = await (await fetch(`${B}/i/${s.indexId}`)).text()
+    const t = Date.parse(s.meta.fetchedAt)
+    const iso = new Date(t + 8 * 3600 * 1000).toISOString()
+    const expected = `${iso.slice(0, 10)} ${iso.slice(11, 16)}`
+    if (!html.includes(expected)) {
+      problems.push(`${s.name} 页面缺北京时间的抓取时刻 ${expected}`)
+    }
+  }
+  const ok = problems.length === 0
+  if (!ok) bad++
+  const home = await (await fetch(`${B}/`)).text()
+  const homeOk = home.includes('数据抓取于') && home.includes('北京时间')
+  if (!homeOk) {
+    bad++
+  }
+  console.log(
+    (ok ? 'OK  ' : 'FAIL') +
+      '  ' +
+      '时区口径对拍'.padEnd(14) +
+      (ok ? ` ${allJson.indices.length} 个详情页的抓取时刻都是北京时间（fetchedAt+8h）` : ' ' + problems.join('；')),
+  )
+  console.log(
+    (homeOk ? 'OK  ' : 'FAIL') +
+      '  ' +
+      '总览新鲜度行'.padEnd(14) +
+      (homeOk ? ' Hero 显示「数据抓取于 …（北京时间）」' : ' 缺失「数据抓取于 …（北京时间）」'),
   )
 }
 

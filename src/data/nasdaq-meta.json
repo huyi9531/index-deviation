@@ -7,8 +7,8 @@
   "providers": [
     "yahoo"
   ],
-  "fetchedAt": "2026-09-24T05:23:31.771Z",
+  "fetchedAt": "2026-10-10T03:43:59.006Z",
   "firstDate": "19851001",
-  "lastDate": "20260923",
-  "tradingDays": 10324
+  "lastDate": "20261009",
+  "tradingDays": 10336
 }

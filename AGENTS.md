@@ -266,6 +266,17 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    3.2e-6；2026-09-24 用官方源仲裁过旧快照的几处历史错误，如恒生指数 2011-12-01
    收盘应为 19002.30、旧数据记成 18002.25）。
 
+   ⚠️ **源方事后修正单个交易日会把整个源判死**（2026-10-10 实测）：Yahoo 回头改了
+   2026-09-22 的收盘（NDX 由 nasdaq.com 官方数据确认新版才对：30732.40，旧快照记的
+   30606.79 是错的两周前的值；SPX 同一天 7764.64 vs 旧 7774.39）。差别只有一根，
+   但 `mergeRecentBars` 的语义是「整源拒绝」→ 美股两个指数从 9/24 起一路显示 `cached`，
+   而 KV 写只在实时抓取成功时发生 → **永远自愈不了**（死锁：校验用的底座就是旧值）。
+   修法：`node scripts/build-seed.mjs sp500 nasdaq`（并集合并会采纳源的修正，A3 对拍
+   把差异逐根打印出来供人工确认），重新 build + deploy 让新快照进 bundle，**再把 KV 的
+   `daily/<id>` 按新快照重写一次**（`wrangler kv key put … --remote`）—— 否则底座仍带
+   旧值，校验照样拒。教训：**任何指数变成长期 `cached`，先 diff 源与本地的那几根重叠
+   日期**，别去折腾取数代码。
+
 10. **dev 与 build 互斥**。dev server 运行时跑 `vite build` 会争抢
     `routeTree.gen.ts`（"modified by another process"），且路由增删后 dev 会一直
     `ERR_LOAD_URL`。顺序：停 dev → build → 重启 dev。dev 刚启动的头几个请求可能
@@ -401,10 +412,34 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     `MAX_PUSHES`，然后重新部署。
 
     自检：`node .smoke/notify-check.mjs`（全程离线，不发真微信，可重复跑）。
-    改通知逻辑后必跑；改文案也要跑，它断言了十五种状态迁移 —— 其中 ⑩~⑮ 专测
-    「数据不可信」那几条（含 ⑬：已触发指数退成不触发的缓存数据时**不得**推「已解除」）。
+    改通知逻辑后必跑；改文案也要跑，它断言了十七种状态迁移 —— 其中 ⑩~⑮ 专测
+    「数据不可信」那几条（含 ⑬：已触发指数退成不触发的缓存数据时**不得**推「已解除」），
+    ⑯/⑰ 专测 2026-10-10 加重试后的两个方向（503 一次要重试并照常推送；一直失败要
+    抛错且不写 KV）。桩侧断言（`stub: [/正则/]`）用来证明「注入的故障真的发生过」，
+    否则重试分支会被空验。
     写新断言时记得它可以配 `workerNot: [/正则/]` 做反向断言，否则「不该推」这类
     用例只能靠推送次数间接验证。
+
+    ⚠️ **2026-10-10 事故：整天没通知，两个原因叠在一起**（细节写在本轮提交正文）：
+    ① 上一轮排查时用 `* * * * *` 的 cron 做实时调试，改回正常 cron 之后
+    **每分钟的触发没有消失** —— Cloudflare 的 schedule 记录与实际触发不一致
+    （`GET /workers/scripts/index-deviation-notify/schedules` 只返回两条，worker 却仍
+    每分钟被叫醒，跑的还是最新版本的代码）。它每分钟打一次 `/api/all`，把站点 worker 的
+    CPU 预算抽干 → `/api/all` 持续 `503 error code: 1102` → 本 worker 每次都抛错、
+    KV 一直不更新。**修法是重新 `wrangler deploy -c notify/wrangler.jsonc`**
+    （实测约 6 分钟后收敛），然后用 `wrangler tail index-deviation-notify` 确认不再有
+    非 cron 时点的调用。注意：直接 `PUT /schedules` 改记录**不会**让新 cron 生效
+    （试了两次，等 15 分钟也没触发），换 cron 一律走 deploy。
+    ② 站点在 Workers 免费版上跑，CPU 有额度且是 isolate 级突发预算：命中缓存时每请求
+    十几毫秒，冷算一次 `/api/all` 要 100~400ms，重负载下约 1/4 的请求会被砍
+    （`cpuTime: 10ms → exceededCpu`，表现为 503/1102）。单发没事（实测 10/10 成功），
+    并发打会倒一片。所以 ⑦ 要求取数带重试。
+
+    **排查「通知不响」三步**：① `wrangler tail index-deviation-notify` 看有没有非 cron
+    时点的调用、失败信息是什么；② `curl https://index.aiconductor.top/api/all` 看是不是
+    在返 503/1102；③ `wrangler kv key get alert-state-v1 --binding ALERT_STATE
+    --remote -c notify/wrangler.jsonc` 对状态（**必须带 `--remote`**，否则读的是本机
+    开发 KV，会看到一份旧状态——本轮就被这个骗过一次）。
 
 ### 新增一个指数（最短路径）
 

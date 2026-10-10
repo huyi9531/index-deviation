@@ -52,6 +52,24 @@
  *    可信指数的变化；另外单独推一条「数据源异常」提醒（20 小时冷却一次），
  *    免得静默被误读成「一切正常」。
  *
+ * 7. **取数要重试，但只重试「瞬时」那类**（2026-10-10 加，见 `fetchAll`）。
+ *    站点 worker 在 CPU 预算被抽干时返回 `503 error code: 1102`（免费版 Workers 的
+ *    CPU 限额 + isolate 级突发预算，重负载下约 1/4 的请求会中招）。本 worker 一天只有
+ *    两次 cron、没有补跑机制，一次 503 就等于那半天的通知彻底丢失。故 429 / 5xx /
+ *    网络异常重试至多 3 次（间隔 5s）；4xx 与「200 但结构不对」不重试 —— 那不是瞬时
+ *    状态，重试只会把 cron 拖死，并把真故障掩盖成静默成功。
+ *    自检场景 ⑯ / ⑰ 钉住这两个方向：重试后要照常推送；一直失败要抛错且不写 KV。
+ *
+ * ⚠️ 2026-10-10 事故复盘（一整天没通知，根因不在本文件）：上一轮排查时用
+ *    `* * * * *` 的 cron 做实时调试，改回正常 cron 后**每分钟的触发没有消失** ——
+ *    Cloudflare 的 schedule 与实际触发不一致（`GET /schedules` 只返回两条，本 worker
+ *    却仍每分钟被叫醒）。它每分钟打一次 `/api/all`，把站点 worker 的 CPU 预算抽干 →
+ *    `/api/all` 持续 503 → 本 worker 每次都抛错、KV 一直不更新。
+ *    修法：重新 `wrangler deploy -c notify/wrangler.jsonc`（约 6 分钟后触发才收敛），
+ *    并用 `wrangler tail index-deviation-notify` 确认不再有每分钟的调用。
+ *    **排查「通知不响」先看两件事**：tail 里有没有非 cron 时点的调用，以及站点
+ *    `/api/all` 是不是在返 503 / 1102。
+ *
  * 与站点的唯一契约是 `/api/all` 的响应结构，见 `src/routes/api.$indexId.ts`
  * 与 `src/lib/indices/service.ts` 的 `alertStateAll()`。
  */
@@ -75,6 +93,27 @@ const MAX_PUSHES = 2
  * 加了超时后失败变成「10s 后抛错 → 日志留痕 → 不写 KV → 下个 cron 重试」。
  */
 const FETCH_TIMEOUT_MS = 10_000
+
+/**
+ * 取数尝试次数（含第一次）。
+ *
+ * 为什么必须重试：站点 worker 在 CPU 预算被抽干时会返回
+ * `503 error code: 1102`（2026-10-10 实测，免费版 Workers 的 CPU 限额 + isolate 级
+ * 突发预算，重负载下约四分之一的请求会中招）。而本 worker 一天只有两次 cron、
+ * 没有补跑机制 —— 一次 503 就等于那半天的通知彻底丢失，且要等到下一个时间点
+ * 才会把状态变化补上。2026-10-09 线上就是这么连着失败了一整天。
+ *
+ * 3 次是把「单次失败率压到 1% 以下」与「别把 cron 拖太久」折中后的值。
+ */
+const FETCH_ATTEMPTS = 3
+
+/**
+ * 重试间隔。
+ *
+ * CPU 超限是 isolate 级状态（换个 colo / 等预算回充），几秒量级就够；
+ * 指数退避在这里没有额外收益，反而会拖长 cron。
+ */
+const FETCH_RETRY_DELAY_MS = 5_000
 
 /**
  * 数据可信的年龄上限。
@@ -223,7 +262,21 @@ const SOURCE_LABEL: Record<string, string> = {
 
 // ── 取数与推送 ──────────────────────────────────────────────────────────
 
-async function fetchAll(env: Env): Promise<ApiAllPayload> {
+/**
+ * 「值得再试一次」的取数失败。
+ *
+ * 判据：网络异常 / 超时（调用方抛的就是这个）/ HTTP 429 / HTTP 5xx。
+ * 这三类都只说明「这一刻拿不到」，换一次请求、落到别的 isolate 上就好。
+ *
+ * 4xx（429 除外）与「200 但结构不对」刻意**不**重试：那不是瞬时状态，
+ * 再试一次还是一样的结果，只会把 cron 拖死。
+ */
+class TransientFetchError extends Error {}
+
+/**
+ * 取一次 `/api/all`。失败时抛错；可重试的那类抛 `TransientFetchError`。
+ */
+async function fetchAllOnce(env: Env): Promise<ApiAllPayload> {
   const url = new URL('/api/all', env.SITE_BASE).toString()
   let res: Response
   try {
@@ -232,12 +285,16 @@ async function fetchAll(env: Env): Promise<ApiAllPayload> {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     })
   } catch (err) {
-    throw new Error(
+    throw new TransientFetchError(
       `GET ${url} 失败（${FETCH_TIMEOUT_MS / 1000}s 超时或网络异常）：${err instanceof Error ? err.message : String(err)}`,
     )
   }
   const body = await res.text()
-  if (!res.ok) throw new Error(`GET ${url} → HTTP ${res.status}：${body.slice(0, 200)}`)
+  if (!res.ok) {
+    const msg = `GET ${url} → HTTP ${res.status}：${body.slice(0, 200)}`
+    if (res.status === 429 || res.status >= 500) throw new TransientFetchError(msg)
+    throw new Error(msg)
+  }
   let json: ApiAllPayload
   try {
     json = JSON.parse(body) as ApiAllPayload
@@ -248,6 +305,31 @@ async function fetchAll(env: Env): Promise<ApiAllPayload> {
     throw new Error(`GET ${url} → 响应结构异常：${body.slice(0, 200)}`)
   }
   return json
+}
+
+/**
+ * 取数（带有限重试）。
+ *
+ * 只对 `TransientFetchError` 重试，其它错误（4xx / 结构异常）立刻抛给上层 ——
+ * 上层的行为是「不写 KV、把 invocation 标记成失败」，这正是我们想要的：
+ * 一次真故障不该被重试掩盖成静默成功（见文件头第 6 条与自检场景 ⑥/⑰）。
+ */
+async function fetchAll(env: Env): Promise<ApiAllPayload> {
+  let lastErr: unknown
+  for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
+    try {
+      return await fetchAllOnce(env)
+    } catch (err) {
+      lastErr = err
+      if (!(err instanceof TransientFetchError) || attempt === FETCH_ATTEMPTS) throw err
+      console.log(
+        `[notify] 第 ${attempt}/${FETCH_ATTEMPTS} 次取数失败，${FETCH_RETRY_DELAY_MS / 1000}s 后重试：${err instanceof Error ? err.message : String(err)}`,
+      )
+      await new Promise((r) => setTimeout(r, FETCH_RETRY_DELAY_MS))
+    }
+  }
+  // 不可达（循环内一定 return 或 throw），留给类型收尾
+  throw lastErr
 }
 
 async function readState(env: Env): Promise<AlertState | null> {

@@ -219,6 +219,27 @@ const scenarios = [
     worker: [/已投递（第 1\/2 次）.*新触发 1 个/, /消息尾注：另有 1 个指数本轮数据源异常/],
     pushes: 1,
   },
+  {
+    name: '⑯ 第一次取数 503、第二次成功 → 必须重试并照常推送',
+    // 2026-10-09 线上真事：站点一次 CPU 超限（503 error code: 1102）就让整轮通知
+    // 彻底丢失，而 cron 一天只有两次、没有补跑。重试一次就能救回来。
+    failNext: 1,
+    payload: wrap([STAR50_HIT, HSTECH_HIT, SP500]),
+    http: 200,
+    worker: [/已投递（第 1\/2 次）.*新触发 1 个/],
+    // 桩这边必须真的抖过一次，否则「重试生效」是被空验的
+    stub: [/\[stub\] 503 \/api\/all（注入的瞬时故障/],
+    pushes: 1,
+  },
+  {
+    name: '⑰ 连续 503（重试后仍失败）→ 抛错且不写 KV',
+    failNext: 99,
+    payload: wrap([STAR50_HIT, HSTECH_HIT, SP500]),
+    http: 500,
+    worker: [/运行失败/, /重试/],
+    workerNot: [/已投递/],
+    pushes: 0,
+  },
 ]
 
 // ── 进程管理 ───────────────────────────────────────────────────────────
@@ -324,9 +345,11 @@ try {
 
   for (const sc of scenarios) {
     await writeFile(PAYLOAD, JSON.stringify(sc.payload, null, 2))
+    // 瞬时故障注入：默认 0（不注入），场景用 failNext 指定「前几次 /api/all 回 503」
+    await writeFile(resolve(STUB_DIR, 'fail-next'), String(sc.failNext ?? 0), 'utf8')
     await sleep(300)
     const wBefore = logs.worker.length
-    const sBefore = logs.stub.filter((l) => l.includes('.send')).length
+    const sBefore = logs.stub.length
 
     let http
     try {
@@ -340,7 +363,9 @@ try {
     await sleep(2500)
 
     const wLines = logs.worker.slice(wBefore).join('\n')
-    const pushes = logs.stub.filter((l) => l.includes('.send')).length - sBefore
+    const sLines = logs.stub.slice(sBefore).join('\n')
+    // 只数本轮新增的推送（用切片而不是累计计数，否则注入故障后计数会漂）
+    const pushes = logs.stub.slice(sBefore).filter((l) => l.includes('.send')).length
     const problems = []
     if (http !== sc.http) problems.push(`HTTP 期望 ${sc.http}，实得 ${http}`)
     if (pushes !== sc.pushes) problems.push(`推送次数期望 ${sc.pushes}，实得 ${pushes}`)
@@ -349,6 +374,10 @@ try {
     }
     for (const re of sc.workerNot ?? []) {
       if (re.test(wLines)) problems.push(`worker 日志不该匹配 ${re}`)
+    }
+    // 桩侧断言：证明「注入的故障真的发生了」，避免重试分支被空验
+    for (const re of sc.stub ?? []) {
+      if (!re.test(sLines)) problems.push(`桩日志未匹配 ${re}`)
     }
     results.push({ name: sc.name, problems })
   }

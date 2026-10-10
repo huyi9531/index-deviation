@@ -11,13 +11,36 @@
  * 用法：node .smoke/notify-stub.mjs [port] [payloadPath]
  */
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const port = Number(process.argv[2] ?? 8799)
 const payloadPath = resolve(
   process.argv[3] ?? resolve(process.cwd(), '.smoke/_notify-stub/payload.json'),
 )
+
+/** 瞬时故障注入：payload 同级的 `fail-next` 文件里写个正整数 N，
+ *  接下来 N 次 /api/all 都回 503（每次递减），用于测 worker 的重试分支。
+ *  文件不存在或不是正整数时正常返回 payload。*/
+const FAIL_NEXT_PATH = resolve(payloadPath, '..', 'fail-next')
+
+async function maybeServeTransientFailure(res) {
+  let raw
+  try {
+    raw = await readFile(FAIL_NEXT_PATH, 'utf8')
+  } catch {
+    return false // 没有注入文件 → 正常返回
+  }
+  const n = Number(raw.trim())
+  if (!Number.isInteger(n) || n <= 0) return false
+  await writeFile(FAIL_NEXT_PATH, String(n - 1), 'utf8')
+  // 形态照抄线上真身：站点 worker CPU 超限时返回
+  // `503 error code: 1102`，notify 的 fetchAll 就是被这个打挂的
+  res.writeHead(503, { 'content-type': 'text/plain' })
+  res.end('error code: 1102')
+  console.log(`[stub] 503 /api/all（注入的瞬时故障，剩 ${n - 1} 次）`)
+  return true
+}
 
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url ?? '/', `http://127.0.0.1:${port}`)
@@ -53,6 +76,9 @@ const server = createServer(async (req, res) => {
     console.log(`[stub] 500 读不到 ${payloadPath}：${err instanceof Error ? err.message : err}`)
     return
   }
+
+  // 瞬时故障优先于 payload：先答 503，让 worker 走重试分支
+  if (await maybeServeTransientFailure(res)) return
 
   // payload 不是合法 JSON 时原样返回 —— 这正是用来测 worker 异常分支的场景
   let parsed = null

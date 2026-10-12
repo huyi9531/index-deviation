@@ -3,15 +3,20 @@
  *
  * 职责只有一个：定时读站点的公开接口 `/api/all`，在触发状态变化时推送到微信。
  *
- * 运行时间：**每工作日北京 10:00 与 15:20**（cron `0 2 * * 1-5` / `20 7 * * 1-5` UTC）——
+ * 运行时间：**每工作日北京 10:00 与 15:20**（= UTC 02:00 / 07:20）——
  * 只在用户指定的这两个时间点跑，所以盘中触发又当天收复的情况不会被通知。
  * 15:20 而非 15:00：收盘后 20 分钟拿到的才是已定格的收盘价，临界日不摇摆。
+ *
+ * ⚠️ **cron 只是闹钟，哪天、哪个时点真正算数由本文件的闸门决定**（见第 8 条）：
+ * 配置里写的是**每天**两次（`0 2 * * *` / `20 7 * * *`，星期字段刻意留 `*`），
+ * 周末与不在窗口内的触发都在代码里跳过。这个分工是 2026-10-12 改的，为了修掉
+ * 「周五一次都没跑过、周日却在跑」那个线上事实。
  *
  * 为什么必须是独立 worker：站点 worker 的 main 是
  * `@tanstack/react-start/server-entry`（框架托管入口，见根 wrangler.jsonc），
  * 没有地方挂 scheduled handler。所以这里与站点解耦，只依赖一个公开 HTTP 接口。
  *
- * 六条设计约束（都是踩过的坑，别改）：
+ * 九条设计约束（都是踩过的坑，别改）：
  *
  * 1. **判定「是否触发」的口径不在本文件里。** 直接用接口返回的 `actionable` ——
  *    它的唯一真相来源是站点 `src/lib/indices/stats.ts` 的 `waterTriggered()`。
@@ -60,6 +65,25 @@
  *    状态，重试只会把 cron 拖死，并把真故障掩盖成静默成功。
  *    自检场景 ⑯ / ⑰ 钉住这两个方向：重试后要照常推送；一直失败要抛错且不写 KV。
  *
+ * 8. **「工作日 + 两个时点」在代码里判定，不赌 cron 的星期字段**（2026-10-12 加）。
+ *    事实：配置里写的一直是 `1-5`（周一到周五），但线上三周的实际触发是**周日~周四** ——
+ *    周五 09-25 / 10-02 / 10-09 三天零触发，周日 09-27 / 10-04 / 10-11 各跑两次。
+ *    这是 cron 星期字段的「差一位」静默 bug：Cloudflare 自己的博客记过同一件事
+ *    （前端 / API / 运行时几套解析器各解释各的 DOW，用户填的周一到周五在后端成了周日到周四）。
+ *    所以本 worker 不再赌那个字段：cron 每天响两次，`timeGateReason()` 按**北京时间**跳过
+ *    周末，并且只放行 UTC 02:00 / 07:20 前后 45 分钟的触发。
+ *    窗口闸门还顺手挡住了线上那个来历不明的**残留触发**（2026-10-11、10-12 每天
+ *    05:24 UTC 各一次，而 `GET /workers/scripts/…/schedules` 里根本没有它 ——
+ *    与 2026-10-10 那次「记录里两条、实际每分钟一次」是同一类平台侧不一致）。
+ *    闸门只拦「判定与推送」，不拦「留下运行记录」（第 9 条）。
+ *
+ * 9. **每次触发都留一条运行记录**（KV `last-run-v1`：cron 串、scheduledTime、
+ *    判定还是跳过、跳过原因、本轮推了什么、当前触发集合）。理由：`wrangler tail`
+ *    在「worker 根本没被调用」和「tail 没连上」两种情况下都是静默，2026-10-10
+ *    那次排查为此白花了一整天；有了它，「今天到底跑没跑、为什么没推」只是一个
+ *    可读的 KV 值。跳过的记录按 (cron, 原因) 去重 —— 残留触发万一变成每分钟一次，
+ *    不能把 KV 写爆（免费额度 1000 写/天）。
+ *
  * ⚠️ 2026-10-10 事故复盘（一整天没通知，根因不在本文件）：上一轮排查时用
  *    `* * * * *` 的 cron 做实时调试，改回正常 cron 后**每分钟的触发没有消失** ——
  *    Cloudflare 的 schedule 与实际触发不一致（`GET /schedules` 只返回两条，本 worker
@@ -75,6 +99,8 @@
  */
 
 const STATE_KEY = 'alert-state-v1'
+/** 运行记录（上次触发干了什么）。与 STATE_KEY 分键，见 recordRun */
+const RUN_KEY = 'last-run-v1'
 const XTUIS_DEFAULT_ENDPOINT = 'https://wx.xtuis.cn'
 
 /**
@@ -134,6 +160,59 @@ const MAX_DATA_AGE_MS = 3 * 60 * 60 * 1000
 const STALE_NOTICE_COOLDOWN_MS = 20 * 60 * 60 * 1000
 
 /**
+ * 约定时点的 UTC 分钟数：02:00 与 07:20（= 北京 10:00 / 15:20）。见文件头第 8 条。
+ */
+const SLOT_UTC_MINUTES = [2 * 60, 7 * 60 + 20]
+
+/**
+ * 时点窗口的容差（分钟）。
+ *
+ * 平台实测的投递延迟 ≤1 分钟（2026-10-08 02:00:48、10-11 07:20:51、10-12 02:01:04），
+ * 45 分钟足够容错，又把那个 05:24 的残留触发挡在外面（离最近窗口还有 3 小时 24 分）。
+ */
+const SLOT_TOLERANCE_MINUTES = 45
+
+/** 北京时间的固定偏移（没有夏令时）。用 UTC 加固定毫秒算，不依赖运行环境时区 */
+const BEIJING_OFFSET_MS = 8 * 3600 * 1000
+
+const WEEKDAY_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+/**
+ * 这次触发**算不算**约定的判定时点？不算就返回原因（中文，直入日志与运行记录）。
+ *
+ * 两道闸门都只看触发时刻：
+ *   ① 北京时间周末 —— 各市场都不开，判定没有新信息；
+ *   ② 不在 UTC 02:00 / 07:20 窗口内 —— 挡平台残留/幽灵触发（文件头第 8 条）。
+ * 闸门只决定「要不要判定与推送」，不影响留下运行记录（第 9 条）。
+ */
+function timeGateReason(at: number): string | null {
+  const bj = new Date(at + BEIJING_OFFSET_MS)
+  const wd = bj.getUTCDay()
+  if (wd === 0 || wd === 6) return `北京时间${WEEKDAY_CN[wd]}，非交易日`
+  const utc = new Date(at)
+  const utcMin = utc.getUTCHours() * 60 + utc.getUTCMinutes()
+  if (!SLOT_UTC_MINUTES.some((s) => Math.abs(utcMin - s) <= SLOT_TOLERANCE_MINUTES)) {
+    return `不在约定时点（UTC ${utc.toISOString().slice(11, 16)}，约定 02:00 / 07:20）`
+  }
+  return null
+}
+
+/**
+ * 本次触发的时刻。
+ *
+ * 生产上就是平台给的 `scheduledTime`；`.smoke/notify-check.mjs` 用
+ * `TEST_FORCE_SCHEDULED_TIME`（epoch ms）把它钉死，于是「周末跳过 / 窗口外跳过 /
+ * 窗口内放行」三条分支都能离线确定性地测到 —— 否则只能等真实的星期与钟点凑巧。
+ * 生产配置里没有这个变量（不在 wrangler.jsonc 的 vars 里），闸门不可能被外部关掉。
+ */
+function scheduledAt(event: ScheduledEventLike, env: Env): number {
+  const forced = Number(env.TEST_FORCE_SCHEDULED_TIME)
+  if (Number.isFinite(forced) && forced > 0) return forced
+  const t = Number(event.scheduledTime)
+  return Number.isFinite(t) && t > 0 ? t : Date.now()
+}
+
+/**
  * KV 的结构类型。
  *
  * 刻意手写而不用 `KVNamespace` 全局类型：那来自 `wrangler types` 生成的
@@ -158,6 +237,11 @@ interface Env {
   XTUIS_ENDPOINT?: string
   /** 站点地址。默认线上；本地对拍时可指向 preview（见 wrangler.jsonc 的 vars） */
   SITE_BASE: string
+  /**
+   * **只给自检用**：把本次触发的时刻钉死成给定的 epoch ms，用来离线测闸门的三条分支。
+   * 生产不设这个变量（它不在 wrangler.jsonc 的 vars 里），所以线上闸门永远看真实的 scheduledTime。
+   */
+  TEST_FORCE_SCHEDULED_TIME?: string
 }
 
 interface ScheduledEventLike {
@@ -352,6 +436,59 @@ async function writeState(env: Env, state: AlertState): Promise<void> {
   await env.ALERT_STATE.put(STATE_KEY, JSON.stringify(state))
 }
 
+/**
+ * 运行记录：一次触发干了什么。写在自己的 key 里，**不进 alert-state**。
+ *
+ * 为什么不能塞进 `alert-state-v1`：那个键的语义是「上次触发状态」，「状态没变就不写」，
+ * 而这里要回答的恰恰是「今天到底跑没跑」—— 混在一起会让两个语义互相污染。
+ */
+interface RunRecord {
+  /** 落库时刻（UTC） */
+  at: string
+  /** 平台传入的 cron 串。记录与实际不一致时，它就是证据（见文件头第 8 条） */
+  cron: string
+  /** 平台传入的触发时刻（UTC），闸门就是按它判的 */
+  scheduledTime: string
+  verdict: 'judged' | 'skipped'
+  /** verdict=skipped 时才有：为什么不算约定的判定时点 */
+  reason?: string
+  /** 本轮是否真的发出去了消息（含「数据源异常」提醒） */
+  pushed: boolean
+  /** 推的是什么，用来看「这条为什么是提醒而不是新触发」；'none' = 判定了但本轮静默 */
+  kind?: 'first-run' | 'change' | 'reminder' | 'stale-notice' | 'none'
+  /** 判定后的触发集合 / 状态计数器，用来看「为什么静默」 */
+  triggered?: string[]
+  pushes?: number
+  /** 取数/推送失败时的错误信息（本轮没写成 alert-state） */
+  error?: string
+}
+
+/**
+ * 写运行记录。**任何情况下都不允许它把主流程搞挂** —— 它只是诊断。
+ *
+ * 跳过类记录按 (cron, reason) 去重：残留触发若变成每分钟一次（2026-10-10 事故的形状），
+ * 不去重会把 KV 免费额度（1000 写/天）打穿。判定类的记录量极小（每天 ≤3 条），不去重。
+ */
+async function recordRun(env: Env, rec: RunRecord): Promise<void> {
+  try {
+    if (rec.verdict === 'skipped') {
+      const prevRaw = await env.ALERT_STATE.get(RUN_KEY)
+      if (prevRaw) {
+        try {
+          const prev = JSON.parse(prevRaw) as RunRecord
+          if (prev.verdict === 'skipped' && prev.cron === rec.cron && prev.reason === rec.reason) return
+        } catch {
+          // 坏值：直接覆盖
+        }
+      }
+    }
+    await env.ALERT_STATE.put(RUN_KEY, JSON.stringify(rec))
+    console.log(`[notify] 运行记录：${JSON.stringify(rec)}`)
+  } catch (err) {
+    console.error(`[notify] 写运行记录失败：${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 /** 推送。注意 URL 里带 token，任何日志都不要打印 url 本身 */
 async function push(env: Env, text: string, desp: string): Promise<void> {
   if (!env.XTUIS_TOKEN) throw new Error('缺少 XTUIS_TOKEN secret，未发送')
@@ -502,7 +639,7 @@ function buildStaleNotice(a: {
 
 // ── 主流程 ─────────────────────────────────────────────────────────────
 
-async function runOnce(env: Env): Promise<void> {
+async function runOnce(env: Env, run: { event: ScheduledEventLike; at: number }): Promise<void> {
   const payload = await fetchAll(env)
   const prev = await readState(env)
   const firstRun = prev === null
@@ -575,7 +712,11 @@ async function runOnce(env: Env): Promise<void> {
   if (msg && stale.length > 0) {
     console.log(`[notify] 消息尾注：${staleFooter(stale.length).join('；')}`)
   }
-  if (!msg && !noticeDue) return
+  if (!msg && !noticeDue) {
+    // 静默也要留痕：用户问「今天为什么没推」时，答案就在这里
+    await recordRun(env, runRecordOf({ run, kind: 'none', pushed: false, currentIds, pushes }))
+    return
+  }
 
   // 顺序不能反：先推、后写 KV。push 抛错时 KV 保持旧值，下次 cron 重试同一批变化。
   let staleNotifiedAt = prev?.staleNotifiedAt
@@ -602,16 +743,72 @@ async function runOnce(env: Env): Promise<void> {
     pushes: msg ? pushes + 1 : pushes,
     staleNotifiedAt,
   })
+  await recordRun(
+    env,
+    runRecordOf({
+      run,
+      kind: msg ? (changed ? (firstRun ? 'first-run' : 'change') : 'reminder') : 'stale-notice',
+      pushed: true,
+      currentIds,
+      pushes: msg ? pushes + 1 : pushes,
+    }),
+  )
+}
+
+/** 判定类运行记录的统一组装（跳过类直接写在 scheduled 里，字段更少） */
+function runRecordOf(a: {
+  run: { event: ScheduledEventLike; at: number }
+  kind: RunRecord['kind']
+  pushed: boolean
+  currentIds: Set<string>
+  pushes: number
+}): RunRecord {
+  return {
+    at: new Date().toISOString(),
+    cron: a.run.event.cron,
+    scheduledTime: new Date(a.run.at).toISOString(),
+    verdict: 'judged',
+    pushed: a.pushed,
+    kind: a.kind,
+    triggered: [...a.currentIds].sort(),
+    pushes: a.pushes,
+  }
 }
 
 export default {
-  async scheduled(_event: ScheduledEventLike, env: Env): Promise<void> {
+  async scheduled(event: ScheduledEventLike, env: Env): Promise<void> {
+    const at = scheduledAt(event, env)
     try {
-      await runOnce(env)
+      // 闸门：周末 / 非约定时点一律不判定（文件头第 8 条）。只留运行记录，不写 alert-state
+      const reason = timeGateReason(at)
+      if (reason !== null) {
+        console.log(
+          `[notify] 跳过本次触发（${reason}）：cron=${event.cron} scheduledTime=${new Date(at).toISOString()}`,
+        )
+        await recordRun(env, {
+          at: new Date().toISOString(),
+          cron: event.cron,
+          scheduledTime: new Date(at).toISOString(),
+          verdict: 'skipped',
+          reason,
+          pushed: false,
+        })
+        return
+      }
+      await runOnce(env, { event, at })
     } catch (err) {
       // 抛出去让 invocation 标记为失败 —— Cloudflare observability 靠它，
       // 静默吞掉就只能在「没收到通知」时两眼一抹黑。
-      console.error(`[notify] 运行失败：${err instanceof Error ? err.message : String(err)}`)
+      const message = err instanceof Error ? err.message : String(err)
+      console.error(`[notify] 运行失败：${message}`)
+      await recordRun(env, {
+        at: new Date().toISOString(),
+        cron: event.cron,
+        scheduledTime: new Date(at).toISOString(),
+        verdict: 'judged',
+        pushed: false,
+        error: message,
+      })
       throw err
     }
   },

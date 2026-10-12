@@ -4,7 +4,15 @@
  * 全程离线：`SITE_BASE` 与 `XTUIS_ENDPOINT` 都指向本地桩，**不会真的往微信发消息**，
  * 也不会打线上接口。所以可以随便重复跑。
  *
- * 覆盖十五个分支（这些分支靠等线上真实状态变化是等不到的）：
+ * 两轮：
+ *   第一轮（①~⑰）状态机。触发时刻被 `TEST_FORCE_SCHEDULED_TIME` 钉在
+ *     **周一 02:00 UTC**（约定的合法时点），所以闸门一律放行。
+ *   第二轮（⑱~⑳）闸门本身。同样靠钉住触发时刻把三条分支都跑到：
+ *     周日 → 跳过；周一 05:24（线上残留触发的时刻）→ 跳过；周一 02:00 → 照常判定。
+ *     不钉时刻就只能等真实的星期与钟点凑巧 —— 一天里有 21 小时在窗口外，真到了
+ *     窗口内又没法同时测「窗口外该跳过」（见 notify/index.ts 文件头第 8 条）。
+ *
+ * 覆盖二十个分支（这些分支靠等线上真实状态变化是等不到的）：
  *   ① 首次运行（KV 无状态）→ 必须发「监控已启用」，计数 = 1
  *   ② 状态未变            → 必须发「再次提醒」，计数 = 2
  *   ③ 状态仍未变          → 必须静默（同一件事最多 2 次）
@@ -25,6 +33,10 @@
  * 背景：2026-09-24 东财源被按路径封，A 股 5 个指数全退到 KV 兜底，而兜底里存的是
  * 前一日 10:00 的**盘中价** —— 创业板指 / 科创50 的 −4% 水位判定因此翻面，
  * 10:00 那次 cron 会推一条假的「已解除 2 个」。
+ *
+ * 跳过的场景额外断言「**没有**打站点接口」：闸门必须在取数之前生效，
+ * 否则残留触发照样会去摇站点 worker（2026-10-10 那次每分钟触发把站点 CPU 预算抽干，
+ * 就是这么来的）。
  *
  * 用法：node .smoke/notify-check.mjs
  *
@@ -313,73 +325,163 @@ async function waitForStub(timeoutMs = 90_000) {
   throw new Error(`桩服务在 ${timeoutMs}ms 内没起来（端口 ${STUB_PORT}）`)
 }
 
-const worker = spawn(
-  'node',
-  [
-    'node_modules/wrangler/bin/wrangler.js',
-    'dev',
-    '-c',
-    'notify/wrangler.jsonc',
-    '--test-scheduled',
-    '--port',
-    String(WORKER_PORT),
-    '--var',
-    `SITE_BASE:http://127.0.0.1:${STUB_PORT}`,
-    '--var',
-    `XTUIS_ENDPOINT:http://127.0.0.1:${STUB_PORT}`,
-    // 给一个桩 token，让没有 notify/.dev.vars 的干净仓库也能跑这个自检
-    '--var',
-    'XTUIS_TOKEN:stub-token',
-  ],
-  { cwd: REPO },
-)
-worker.stdout.on('data', (b) => capture(b, 'worker'))
-worker.stderr.on('data', (b) => capture(b, 'worker'))
+/**
+ * 起一个 worker 进程。
+ *
+ * `forcedTime` 作为 `TEST_FORCE_SCHEDULED_TIME` 打进去，闸门就按它判定 ——
+ * 这是「周末 / 窗口外 / 窗口内」三条分支能离线确定性测到的唯一办法
+ * （`--test-scheduled` 没法指定 scheduledTime，它永远是 now）。
+ */
+function startWorker(forcedTime) {
+  const proc = spawn(
+    'node',
+    [
+      'node_modules/wrangler/bin/wrangler.js',
+      'dev',
+      '-c',
+      'notify/wrangler.jsonc',
+      '--test-scheduled',
+      '--port',
+      String(WORKER_PORT),
+      '--var',
+      `SITE_BASE:http://127.0.0.1:${STUB_PORT}`,
+      '--var',
+      `XTUIS_ENDPOINT:http://127.0.0.1:${STUB_PORT}`,
+      // 给一个桩 token，让没有 notify/.dev.vars 的干净仓库也能跑这个自检
+      '--var',
+      'XTUIS_TOKEN:stub-token',
+      '--var',
+      `TEST_FORCE_SCHEDULED_TIME:${forcedTime}`,
+    ],
+    { cwd: REPO },
+  )
+  proc.stdout.on('data', (b) => capture(b, 'worker'))
+  proc.stderr.on('data', (b) => capture(b, 'worker'))
+  return proc
+}
+
+/**
+ * 触发一次 scheduled，并按场景的期望断言。返回问题列表（空 = 通过）。
+ *
+ * 断言全部只切「本轮新增」的日志：用累计计数会在注入故障后漂。
+ */
+async function fireAndCheck(sc) {
+  await writeFile(PAYLOAD, JSON.stringify(sc.payload, null, 2))
+  // 瞬时故障注入：默认 0（不注入），场景用 failNext 指定「前几次 /api/all 回 503」
+  await writeFile(resolve(STUB_DIR, 'fail-next'), String(sc.failNext ?? 0), 'utf8')
+  await sleep(300)
+  const wBefore = logs.worker.length
+  const sBefore = logs.stub.length
+
+  let http
+  try {
+    // cron 串只进日志与运行记录，闸门看的是触发时刻（上面钉死的那个）。
+    // 默认值照抄生产配置，免得自检日志里的 cron 与线上对不上。
+    const res = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent(sc.cron ?? '0 2 * * *')}`, {
+      signal: AbortSignal.timeout(60_000),
+    })
+    http = res.status
+  } catch (err) {
+    http = `请求失败：${err instanceof Error ? err.message : String(err)}`
+  }
+  await sleep(2500)
+
+  const wLines = logs.worker.slice(wBefore).join('\n')
+  const sLines = logs.stub.slice(sBefore).join('\n')
+  const pushes = logs.stub.slice(sBefore).filter((l) => l.includes('.send')).length
+  const apiCalls = logs.stub.slice(sBefore).filter((l) => l.includes('/api/all')).length
+  const problems = []
+  if (http !== sc.http) problems.push(`HTTP 期望 ${sc.http}，实得 ${http}`)
+  if (pushes !== sc.pushes) problems.push(`推送次数期望 ${sc.pushes}，实得 ${pushes}`)
+  if (sc.stubApiCalls !== undefined && apiCalls !== sc.stubApiCalls) {
+    problems.push(`桩收到的 /api/all 次数期望 ${sc.stubApiCalls}，实得 ${apiCalls}`)
+  }
+  for (const re of sc.worker) {
+    if (!re.test(wLines)) problems.push(`worker 日志未匹配 ${re}`)
+  }
+  for (const re of sc.workerNot ?? []) {
+    if (re.test(wLines)) problems.push(`worker 日志不该匹配 ${re}`)
+  }
+  // 桩侧断言：证明「注入的故障真的发生了」，避免重试分支被空验
+  for (const re of sc.stub ?? []) {
+    if (!re.test(sLines)) problems.push(`桩日志未匹配 ${re}`)
+  }
+  for (const re of sc.stubNot ?? []) {
+    if (re.test(sLines)) problems.push(`桩日志不该匹配 ${re}`)
+  }
+  return problems
+}
+
+// 钉死的三个触发时刻（都是 UTC）：周一 02:00 是约定时点，周日与周一 05:24 不是。
+// 05:24 用的是线上那个残留触发的真实时刻 —— 它必须被判为「不该干活」。
+const MON_SLOT = Date.parse('2026-10-12T02:00:00Z')
+const SUN_SLOT = Date.parse('2026-10-11T02:00:00Z')
+const OFF_SLOT = Date.parse('2026-10-12T05:24:00Z')
+// 第一轮结束时（①~⑰ 跑完）的状态：触发集合 [star50, hstech]、计数 1
+const GATE_PAYLOAD = wrap([STAR50_HIT, HSTECH_HIT, SP500])
+// ⑳ 用一份「多出一个新触发」的 payload：这样它能不能推，不再取决于前面的计数
+// （否则闸门真坏了、⑱⑲ 多推两次把计数吃掉之后，⑳ 会因为「已推满」而静默 ——
+//  失败信息会把「闸门没拦」误报成「闸门拦正常触发」，2026-10-12 反向验证时踩到）
+const GATE_NEW_PAYLOAD = wrap([
+  STAR50_HIT,
+  HSTECH_HIT,
+  SP500,
+  // 合成值：水位 -4 / -8，当前 -9.5 / -11.2 → 两个口径都破，肯定算「新触发」
+  entry('hs300', '沪深300', 4300.0, -9.5, -11.2, -4, -8),
+])
+const gateScenarios = [
+  {
+    name: '⑱ 北京周日触发 → 跳过（非交易日），且不取数、不推送',
+    forcedTime: SUN_SLOT,
+    payload: GATE_PAYLOAD,
+    http: 200,
+    worker: [/跳过本次触发（北京时间周日，非交易日）/, /"verdict":"skipped"/],
+    workerNot: [/已投递/],
+    pushes: 0,
+    stubApiCalls: 0,
+  },
+  {
+    name: '⑲ 窗口外触发（UTC 05:24，线上残留触发的时刻）→ 跳过，且不取数',
+    forcedTime: OFF_SLOT,
+    payload: GATE_PAYLOAD,
+    http: 200,
+    worker: [/跳过本次触发（不在约定时点（UTC 05:24/, /"verdict":"skipped"/],
+    workerNot: [/已投递/],
+    pushes: 0,
+    stubApiCalls: 0,
+  },
+  {
+    name: '⑳ 窗口内（周一 UTC 02:00）→ 照常判定并推送（反证闸门没把正常触发一起拦掉）',
+    forcedTime: MON_SLOT,
+    payload: GATE_NEW_PAYLOAD,
+    http: 200,
+    worker: [/已投递（第 1\/2 次）.*新触发 1 个/, /"verdict":"judged"/],
+    pushes: 1,
+    stubApiCalls: 1,
+  },
+]
 
 const results = []
+let worker = startWorker(MON_SLOT)
 try {
   await waitForStub()
   // worker 没有 fetch handler，根路径必然 500 —— 能返回状态码就算起来了
   await waitFor(`${BASE}/`, 'worker')
   await sleep(1200)
 
+  // 第一轮：状态机（闸门被钉在合法的周一 02:00，一律放行）
   for (const sc of scenarios) {
-    await writeFile(PAYLOAD, JSON.stringify(sc.payload, null, 2))
-    // 瞬时故障注入：默认 0（不注入），场景用 failNext 指定「前几次 /api/all 回 503」
-    await writeFile(resolve(STUB_DIR, 'fail-next'), String(sc.failNext ?? 0), 'utf8')
-    await sleep(300)
-    const wBefore = logs.worker.length
-    const sBefore = logs.stub.length
+    results.push({ name: sc.name, problems: await fireAndCheck(sc) })
+  }
 
-    let http
-    try {
-      const res = await fetch(`${BASE}/__scheduled?cron=${encodeURIComponent('0 1 * * 1-5')}`, {
-        signal: AbortSignal.timeout(60_000),
-      })
-      http = res.status
-    } catch (err) {
-      http = `请求失败：${err instanceof Error ? err.message : String(err)}`
-    }
-    await sleep(2500)
-
-    const wLines = logs.worker.slice(wBefore).join('\n')
-    const sLines = logs.stub.slice(sBefore).join('\n')
-    // 只数本轮新增的推送（用切片而不是累计计数，否则注入故障后计数会漂）
-    const pushes = logs.stub.slice(sBefore).filter((l) => l.includes('.send')).length
-    const problems = []
-    if (http !== sc.http) problems.push(`HTTP 期望 ${sc.http}，实得 ${http}`)
-    if (pushes !== sc.pushes) problems.push(`推送次数期望 ${sc.pushes}，实得 ${pushes}`)
-    for (const re of sc.worker) {
-      if (!re.test(wLines)) problems.push(`worker 日志未匹配 ${re}`)
-    }
-    for (const re of sc.workerNot ?? []) {
-      if (re.test(wLines)) problems.push(`worker 日志不该匹配 ${re}`)
-    }
-    // 桩侧断言：证明「注入的故障真的发生了」，避免重试分支被空验
-    for (const re of sc.stub ?? []) {
-      if (!re.test(sLines)) problems.push(`桩日志未匹配 ${re}`)
-    }
-    results.push({ name: sc.name, problems })
+  // 第二轮：闸门。每个场景都要重启 worker —— 强制时刻是启动参数
+  for (const gs of gateScenarios) {
+    killTree(worker)
+    await sleep(800)
+    worker = startWorker(gs.forcedTime)
+    await waitFor(`${BASE}/`, 'worker')
+    await sleep(1200)
+    results.push({ name: gs.name, problems: await fireAndCheck(gs) })
   }
 } finally {
   killTree(worker)

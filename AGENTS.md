@@ -43,7 +43,8 @@ scripts/
 .smoke/                 开发自检脚本（不入部署）：check/overflow/shots/weigh/
                         check-backfill/calibrate（行动水位标定工具）/inspect 等
 notify/                 ★ 独立的触发通知 worker（不属于站点构建）：index.ts + wrangler.jsonc，
-                        配套 .smoke/notify-check.mjs（自检）与 .smoke/notify-stub.mjs（测试桩）
+                        配套 .smoke/notify-check.mjs（自检）、notify-stub.mjs（测试桩）
+                        与 notify-audit.mjs（只读排查：cron 记录/实际调用点/KV）
 ```
 
 分层规则：`series.ts`/`stats.ts`/`queries.ts` 必须保持同构（无 fetch/缓存）；
@@ -65,7 +66,8 @@ notify/                 ★ 独立的触发通知 worker（不属于站点构建
 | `node .smoke/contrast.mjs` | 「偏离度 vs 等频纯跌幅」对照表（`/method` 的 03.5 小节由它生成，改数据后重跑并更新那张静态表） |
 | `node .smoke/check-calendar.mjs` | 「哪根 K 线算收盘了」的纯函数自检（**离线**，19 条断言，毫秒级） |
 | `node .smoke/check-sources.mjs` | 数据源自检（**联网**，60 条断言）：覆盖矩阵 + 跨源数值一致性 + 占位行过滤 + 合并校验；`SKIP_SLOW=1` 只跑纯函数部分 |
-| `node .smoke/notify-check.mjs` | 通知 worker 状态机自检（**全程离线**，十五场景断言，约 90s） |
+| `node .smoke/notify-check.mjs` | 通知 worker 自检（**全程离线**，两轮二十场景断言，约 3 分钟） |
+| `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
@@ -379,11 +381,16 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     UTC 02:00 与 07:20（北京 10:00 与 15:20）各读一次 `/api/all`，
     **只在触发状态发生变化时**推送到微信。
 
+    ⚠️ **cron 只是闹钟：哪天、哪个时点算数由 `index.ts` 的闸门决定**（2026-10-12 改的
+    分工，见下）。配置里是 `0 2 * * *` / `20 7 * * *`（**每天**两次，星期字段刻意留 `*`），
+    周末与窗口外的触发在代码里跳过。
+
     为什么必须独立：站点 worker 的 `main` 是 `@tanstack/react-start/server-entry`
     （框架托管入口），没有地方挂 `scheduled` handler。所以它只依赖一个公开 HTTP 接口，
     不 import 站点任何代码（也解析不了 `~/*` 别名），三个格式化函数因此手抄了一份。
 
-    六条不能改的约束（细节与理由写在 `notify/index.ts` 文件头）：
+    九条不能改的约束（细节与理由写在 `notify/index.ts` 文件头，⑧⑨ 见下面
+    2026-10-12 那条）：
     ①「是否触发」直接用接口的 `actionable`，**不许在 notify 里重算** —— 那会造出
     第二套判定，站点刚为同类问题返工过；②**同一件事最多推 2 次** —— 状态变化时推第 1 条，
     下一个时间点若仍未变再推 1 条「再次提醒」，之后静默；计数存 KV 的 `pushes`，
@@ -408,17 +415,21 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     另一个已定的行为：**提醒只在「当前确实有指数在水位下」时发** —— 最后一条若是
     「已解除」、现在一个都不在，再提醒一次「当前触发 0 个」是纯噪声。
 
-    改频率：`wrangler.jsonc` 的 `crons`（UTC，+8 得北京时间）+ `index.ts` 的
-    `MAX_PUSHES`，然后重新部署。
+    改频率：`wrangler.jsonc` 的 `crons`（UTC，+8 得北京时间，**只写钟点、别写星期**）
+    + `index.ts` 的 `SLOT_UTC_MINUTES`（约定时点）/ `MAX_PUSHES`，然后重新部署。
 
     自检：`node .smoke/notify-check.mjs`（全程离线，不发真微信，可重复跑）。
-    改通知逻辑后必跑；改文案也要跑，它断言了十七种状态迁移 —— 其中 ⑩~⑮ 专测
-    「数据不可信」那几条（含 ⑬：已触发指数退成不触发的缓存数据时**不得**推「已解除」），
-    ⑯/⑰ 专测 2026-10-10 加重试后的两个方向（503 一次要重试并照常推送；一直失败要
-    抛错且不写 KV）。桩侧断言（`stub: [/正则/]`）用来证明「注入的故障真的发生过」，
-    否则重试分支会被空验。
-    写新断言时记得它可以配 `workerNot: [/正则/]` 做反向断言，否则「不该推」这类
-    用例只能靠推送次数间接验证。
+    改通知逻辑后必跑；改文案也要跑，它分两轮断言二十个场景：
+    第一轮 ①~⑰ 状态迁移 —— 其中 ⑩~⑮ 专测「数据不可信」那几条（含 ⑬：已触发指数退成
+    不触发的缓存数据时**不得**推「已解除」），⑯/⑰ 专测 2026-10-10 加重试后的两个方向
+    （503 一次要重试并照常推送；一直失败要抛错且不写 KV）；
+    第二轮 ⑱~⑳ 闸门：北京周日、窗口外（用的是线上残留触发那个真实时刻 05:24）
+    必须**跳过且不取数**，窗口内必须照常判定推送（后半条是防「闸门把正常触发也拦了」）。
+    触发时刻由 `TEST_FORCE_SCHEDULED_TIME` 钉死（`--test-scheduled` 没法自己指定
+    scheduledTime，永远是 now）—— 没有它就只能等真实的星期与钟点凑巧。
+    桩侧断言（`stub: [/正则/]`）用来证明「注入的故障真的发生过」，否则重试分支会被空验。
+    写新断言时记得它可以配 `workerNot: [/正则/]`、桩侧也可以配 `stubNot: [/正则/]`
+    做反向断言，否则「不该推」这类用例只能靠推送次数间接验证。
 
     ⚠️ **2026-10-10 事故：整天没通知，两个原因叠在一起**（细节写在本轮提交正文）：
     ① 上一轮排查时用 `* * * * *` 的 cron 做实时调试，改回正常 cron 之后
@@ -435,11 +446,31 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     （`cpuTime: 10ms → exceededCpu`，表现为 503/1102）。单发没事（实测 10/10 成功），
     并发打会倒一片。所以 ⑦ 要求取数带重试。
 
-    **排查「通知不响」三步**：① `wrangler tail index-deviation-notify` 看有没有非 cron
-    时点的调用、失败信息是什么；② `curl https://index.aiconductor.top/api/all` 看是不是
-    在返 503/1102；③ `wrangler kv key get alert-state-v1 --binding ALERT_STATE
-    --remote -c notify/wrangler.jsonc` 对状态（**必须带 `--remote`**，否则读的是本机
-    开发 KV，会看到一份旧状态——本轮就被这个骗过一次）。
+    ⚠️ **2026-10-12：配置里的 `1-5` 三周都没按预期跑 —— 周五从不触发，周日却跑**。
+    实测三天周五（09-25 / 10-02 / 10-09）零触发、三个周日（09-27 / 10-04 / 10-11）
+    各两次。这是 cron 星期字段的「差一位」静默 bug（Cloudflare 自己的博客记过同一件事：
+    几套解析器各解释各的 DOW，用户填的周一到周五在后端变成周日到周四），所以不再赌它：
+    **cron 每天响两次，工作日与两个时点由代码判定**（`timeGateReason()`，北京时间周末跳过 +
+    UTC 02:00/07:20 ±45 分钟窗口）。同一天还发现平台上一个**残留触发**：10-11、10-12
+    每天 05:24 UTC 各一次，而 `GET …/scripts/…/schedules` 里只有两条 —— 窗口闸门把它
+    挡在取数之前，不再让它消耗「再次提醒」的额度（这是本文件里第三次见到
+    「schedule 记录与实际触发不一致」）。
+
+    ⚠️ **每次触发都留一条运行记录**（KV `last-run-v1`：cron 串、scheduledTime、
+    判定还是跳过、跳过原因、本轮推了什么、触发集合）。理由：`wrangler tail` 在
+    「worker 根本没被调用」和「tail 没连上」两种情况下都是静默（实测盯 100 秒零输出，
+    差点把排查带进死胡同）。用户再问「今天为什么没推」时，先看这条记录。
+
+    **排查「通知不响」先用工具问一遍**：`node .smoke/notify-audit.mjs`（**只读**）
+    一次打印 cron 记录、近几天的实际调用点（标出窗口外触发与缺失的工作日时点）、
+    KV 状态与上次运行记录，异常时退出码 1。
+    它替代了原来的手工三步 —— 因为第①步「先 tail 看日志」在「根本没有触发」时是
+    静默的，会白花时间。然后再按需下钻：
+    ① `curl https://index.aiconductor.top/api/all` 看是不是在返 503/1102；
+    ② `wrangler kv key get last-run-v1 --binding ALERT_STATE --remote -c notify/wrangler.jsonc`
+    看上一次触发干了什么（**必须带 `--remote`**，否则读的是本机开发 KV —— 本轮就被
+    这个骗过一次）；③ 真要看日志再用 `wrangler tail index-deviation-notify`
+    （注意它只在**有触发时**才有输出）。
 
 ### 新增一个指数（最短路径）
 

@@ -528,3 +528,62 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 每个指数的水位来源、段数与局限都写在 `registry.ts` 标定结果表及其后的 ⚠️ 段落里，
 改任何一个水位前先把那几段读完。
+
+---
+
+# 16. 告警分诊 agent（独立的第三个 worker）
+
+链路：**notify 状态变化 → agent 分析 → 只在异常时推微信**。
+代码在 `agent/`，方案见 `.agents/plans/2026-11-16-agent-triage-zero-context.md`
+（该目录 gitignore，不入库；以本节 + 提交正文为准）。
+
+三个 worker 的分工：站点（页面 + `/api`）→ notify（告警判定 + 微信）→ agent（分诊）。
+agent **不 import 站点代码**，只经 service binding 收事件、读 `DAILY_DATA` 的 `daily/<id>`（只读）。
+
+## 16.1 已上线的事实（2026-11-16）
+
+- `index-deviation-agent`：`workers_dev: false`、无路由、只经 service binding 可达；
+  一个指数一个 DO（`getByName(indexId)`，SQLite 存 `ag_*` 表），自带每天 03:00 UTC 的 settle cron。
+- 模型走 **DeepSeek 官方 API**（`deepseek-flash` = DeepSeek-V4.1-Flash），不是 Workers AI。
+  密钥 `DEEPSEEK_API_KEY`、两端共享的调用凭证 `AGENT_SECRET` 都是 `wrangler secret put`。
+- 站点 `/api/:id` 与 `/api/all` 多了四个字段：`stats` / `prior` / `window` / `hints`（只增不改）。
+- notify 的状态变化会 `POST agent:/event`（`x-agent-secret`，202），分析完 L2 才 `POST notify:/push`。
+
+## 16.2 不能改的机制（都是踩出来的）
+
+1. **`ctx.waitUntil` 在 DO 里不可靠**：202 之后 120 秒既没有模型调用日志也没有失败记录，
+   行一直 pending。DO 的后台执行点是 **alarm**（`handleEvent` 落 pending + `setAlarm(+500ms)`，
+   `alarm()` 一次处理 3 条、有剩再排）。写任何「响应后继续干活」的逻辑前先想这一条。
+2. **部署不会立刻替换正在跑的 DO**：旧对象会继续跑旧 bundle（实测：改了错误文案，
+   同一个 DO 仍然返回旧文案，换个指数名才看到新代码）。验证新逻辑要用**新的指数 id**。
+3. **模型只写 8 个字段**：`verdict / reason / direction / evidence / rebuttal / uncovered /
+   falsifiers / hintsUsed`。`eventId` / `level` / `priorDirection` / `generatedAt` / `model`
+   由 `agent.ts` 的 `toAgentOutput` 补 —— 让模型照抄这些只会增加丢弃率（实测 llama-3.3 直接丢）。
+4. **`reasoning_effort: 'low'` 不是可选项**：默认 high 时 200 个 token 全被 reasoning 吃掉、
+   `content` 为空；L2 的提示更长，`max_tokens` 得给到 4096。
+5. **`response_format: {type:'json_object'}` 是硬约束**，比提示词里写「只输出 JSON」可靠得多；
+   仍保留一次「修复重试」（模型先写分析、后补 JSON 的情况）。
+6. **falsifier 必须可机器判定**：只允许 `dev_above` / `fwd_return` / `new_high` 三个模板，
+   `params.from` 缺省补事件日；参数不成立就**丢弃这条**（永远 pending 的 falsifier 比没有更糟）。
+7. **方向闸门在代码里**（`agent/src/rules.ts`）：`fragile` / `none` 的先验恒中性、置信度 0，
+   天花板 0.50；改方向要 verified 事实。被拒的输出仍落库（退回先验 + `ag_revision`），
+   台账要能回答「为什么没改方向」。
+8. **推送配额**在 notify 侧：`ALERT_STATE` 的 `agent-push-week-v1`（每周 2 条），
+   KV 无 CAS，读—判—写接受这个精度。
+
+## 16.3 部署顺序与已知障碍
+
+顺序：**agent → 站点 → notify**（站点先给字段，notify 最后才开始派发）。
+
+- 站点 `npm run deploy` 会卡在 `/zones/.../workers/routes`：API token 缺
+  `Zone → Workers Routes → Edit`。**代码其实已经传上去了**（`/api` 立刻能看到新字段），
+  失败的是重新应用自定义域名路由那一步；路由本来就在，站点不受影响。但下次部署会继续报。
+- `wrangler tail` 在本机直连超时（要走代理才行），排查线上逻辑时别指望它；
+  优先用台账（`GET agent:/ledger/:id`，需 secret + workers_dev 或绑定）与 KV 状态。
+- agent 的本地 `wrangler dev` 只有 HTTP 部分能用；模型调用是外部 HTTP，本地能跑。
+
+## 16.4 自检
+
+- `cd agent && npx tsc --noEmit`、`node --test src/*.test.mjs`（纯函数，离线）
+- `node .smoke/notify-check.mjs`（23 场景，含 ㉑㉒㉓ 三条 agent 派发断言）
+- 端到端：POST `agent:/event` → 轮询 `agent:/ledger/:indexId` 看 `status/level/direction`

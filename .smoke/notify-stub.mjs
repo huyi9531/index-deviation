@@ -23,6 +23,8 @@ const payloadPath = resolve(
  *  接下来 N 次 /api/all 都回 503（每次递减），用于测 worker 的重试分支。
  *  文件不存在或不是正整数时正常返回 payload。*/
 const FAIL_NEXT_PATH = resolve(payloadPath, '..', 'fail-next')
+/** agent 派发桩：同级的 `agent-fail` 文件里写 N，接下来 N 次 /event 回 500 */
+const AGENT_FAIL_PATH = resolve(payloadPath, '..', 'agent-fail')
 
 async function maybeServeTransientFailure(res) {
   let raw
@@ -61,9 +63,43 @@ const server = createServer(async (req, res) => {
     return
   }
 
+  // agent worker 的桩：只记一行日志并回 202，用来断言「派发了几条」。
+  // agent-fail 文件非 0 时改回 500，用来验「agent 挂了主通知照常」。
+  if (pathname === '/event') {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    let event = null
+    try {
+      event = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    } catch {
+      /* 非法 JSON 也照常记录，方便断言 */
+    }
+    let fail = 0
+    try {
+      fail = Number((await readFile(AGENT_FAIL_PATH, 'utf8')).trim()) || 0
+    } catch {
+      fail = 0
+    }
+    if (fail > 0) {
+      await writeFile(AGENT_FAIL_PATH, String(fail - 1), 'utf8')
+      res.writeHead(500, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: false, error: 'injected' }))
+      console.log(`[stub] 500 /event（注入的故障，剩 ${fail - 1} 次）`)
+      return
+    }
+    res.writeHead(202, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ accepted: true }))
+    console.log(
+      `[stub] 202 /event ${event?.eventId ?? '(无 eventId)'} hints=${(event?.hints ?? []).join('+') || '-'}`,
+    )
+    return
+  }
+
   if (pathname !== '/api/all') {
     res.writeHead(404, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ ok: false, error: `桩只实现了 /api/all 与 /*.send，收到 ${pathname}` }))
+    res.end(
+      JSON.stringify({ ok: false, error: `桩只实现了 /api/all、/event 与 /*.send，收到 ${pathname}` }),
+    )
     return
   }
 

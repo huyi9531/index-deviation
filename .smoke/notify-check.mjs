@@ -350,6 +350,12 @@ function startWorker(forcedTime) {
       // 给一个桩 token，让没有 notify/.dev.vars 的干净仓库也能跑这个自检
       '--var',
       'XTUIS_TOKEN:stub-token',
+      // 分诊 agent 的注入口：service binding 不能用 --var 覆盖，所以 notify 特意
+      // 留了 AGENT_URL（生产不设，走 binding）。桩的 /event 会记一行日志供断言。
+      '--var',
+      `AGENT_URL:http://127.0.0.1:${STUB_PORT}`,
+      '--var',
+      'AGENT_SECRET:stub-agent-secret',
       '--var',
       `TEST_FORCE_SCHEDULED_TIME:${forcedTime}`,
     ],
@@ -369,6 +375,7 @@ async function fireAndCheck(sc) {
   await writeFile(PAYLOAD, JSON.stringify(sc.payload, null, 2))
   // 瞬时故障注入：默认 0（不注入），场景用 failNext 指定「前几次 /api/all 回 503」
   await writeFile(resolve(STUB_DIR, 'fail-next'), String(sc.failNext ?? 0), 'utf8')
+  await writeFile(resolve(STUB_DIR, 'agent-fail'), String(sc.agentFail ?? 0), 'utf8')
   await sleep(300)
   const wBefore = logs.worker.length
   const sBefore = logs.stub.length
@@ -390,11 +397,15 @@ async function fireAndCheck(sc) {
   const sLines = logs.stub.slice(sBefore).join('\n')
   const pushes = logs.stub.slice(sBefore).filter((l) => l.includes('.send')).length
   const apiCalls = logs.stub.slice(sBefore).filter((l) => l.includes('/api/all')).length
+  const agentCalls = logs.stub.slice(sBefore).filter((l) => l.includes('/event')).length
   const problems = []
   if (http !== sc.http) problems.push(`HTTP 期望 ${sc.http}，实得 ${http}`)
   if (pushes !== sc.pushes) problems.push(`推送次数期望 ${sc.pushes}，实得 ${pushes}`)
   if (sc.stubApiCalls !== undefined && apiCalls !== sc.stubApiCalls) {
     problems.push(`桩收到的 /api/all 次数期望 ${sc.stubApiCalls}，实得 ${apiCalls}`)
+  }
+  if (sc.agentCalls !== undefined && agentCalls !== sc.agentCalls) {
+    problems.push(`桩收到的 /event 次数期望 ${sc.agentCalls}，实得 ${agentCalls}`)
   }
   for (const re of sc.worker) {
     if (!re.test(wLines)) problems.push(`worker 日志未匹配 ${re}`)
@@ -461,6 +472,42 @@ const gateScenarios = [
   },
 ]
 
+// ── 第三轮：agent 派发（方案 §9.3）。⑳ 之后的状态：[hs300, hstech, star50]，计数 1 ──
+const HS300_HIT = entry('hs300', '沪深300', 4300.0, -9.5, -11.2, -4, -8)
+const A500_HIT = entry('a500', '中证A500', 5600.0, -5.2, -11.0, -4, -10)
+const CSI500_HIT = entry('csi500', '中证500', 6000.0, -9.0, -11.0, -7, -10)
+const R3_BASE = wrap([STAR50_HIT, HSTECH_HIT, SP500, HS300_HIT])
+const agentScenarios = [
+  {
+    name: '㉑ 状态未变 → 照常提醒，但不派发 agent（安静日 0 次调用）',
+    forcedTime: MON_SLOT,
+    payload: R3_BASE,
+    http: 200,
+    worker: [/已投递（第 2\/2 次）.*再次提醒/],
+    pushes: 1,
+    agentCalls: 0,
+  },
+  {
+    name: '㉒ 新增触发 → 派发 1 条 agent 事件',
+    forcedTime: MON_SLOT,
+    payload: wrap([STAR50_HIT, HSTECH_HIT, SP500, HS300_HIT, A500_HIT]),
+    http: 200,
+    worker: [/agent 已接收 enter-a500-/, /已投递（第 1\/2 次）.*新触发 1 个/],
+    pushes: 1,
+    agentCalls: 1,
+  },
+  {
+    name: '㉓ agent 挂掉（桩回 500）→ 主通知照常，不连坐',
+    forcedTime: MON_SLOT,
+    payload: wrap([STAR50_HIT, HSTECH_HIT, SP500, HS300_HIT, A500_HIT, CSI500_HIT]),
+    http: 200,
+    worker: [/agent 拒收 exit-csi500-|agent 拒收 enter-csi500-/, /已投递（第 1\/2 次）.*新触发 1 个/],
+    pushes: 1,
+    agentCalls: 1,
+    agentFail: 1,
+  },
+]
+
 const results = []
 let worker = startWorker(MON_SLOT)
 try {
@@ -482,6 +529,16 @@ try {
     await waitFor(`${BASE}/`, 'worker')
     await sleep(1200)
     results.push({ name: gs.name, problems: await fireAndCheck(gs) })
+  }
+
+  // 第三轮：agent 派发。再重启一次，强制时刻回到合法时点；KV 状态沿用 ⑳ 之后
+  killTree(worker)
+  await sleep(800)
+  worker = startWorker(MON_SLOT)
+  await waitFor(`${BASE}/`, 'worker')
+  await sleep(1200)
+  for (const as of agentScenarios) {
+    results.push({ name: as.name, problems: await fireAndCheck(as) })
   }
 } finally {
   killTree(worker)

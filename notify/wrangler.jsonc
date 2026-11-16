@@ -13,6 +13,15 @@
   "vars": {
     "SITE_BASE": "https://index.aiconductor.top"
   },
+  // 分诊 agent（独立 worker）。生产走 service binding，不经公网。
+  // 本地自检用 `AGENT_URL` 覆盖成桩（见 .smoke/notify-check.mjs）——
+  // service binding 没法用 --var 注入，所以留了那条注入口。
+  "services": [
+    {
+      "binding": "AGENT",
+      "service": "index-deviation-agent"
+    }
+  ],
   "kv_namespaces": [
     {
       "binding": "ALERT_STATE",

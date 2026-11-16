@@ -64,7 +64,9 @@ export const agentEventSchema = z.object({
     .optional()
     .nullable(),
   stats: alertStatsSchema.optional().nullable(),
-  prior: alertPriorSchema,
+  // prior 缺失时不 400，而是让 agent 落 insufficient_data（方案 §5.1）——
+  // 滚动部署当天可能拿到旧载荷，丢事件比慢一步更糟。
+  prior: alertPriorSchema.optional().nullable(),
   context: z
     .object({
       peTtm: z.number().nullable(),

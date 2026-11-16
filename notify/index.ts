@@ -110,6 +110,11 @@ const XTUIS_DEFAULT_ENDPOINT = 'https://wx.xtuis.cn'
  * 调大就是「多提醒几次」，调 1 就回到「只说一次」。
  */
 const MAX_PUSHES = 2
+/** 派发到 agent 的超时（方案 §8）—— 超时只影响分诊，不影响主通知 */
+const AGENT_TIMEOUT_MS = 5000
+/** agent 推送的每周配额（方案 §8）。存 ALERT_STATE，与通知计数互不干扰 */
+const AGENT_PUSH_WEEK_KEY = 'agent-push-week-v1'
+const AGENT_PUSH_WEEKLY_MAX = 2
 
 /**
  * 单次出网请求的超时。
@@ -242,11 +247,25 @@ interface Env {
    * 生产不设这个变量（它不在 wrangler.jsonc 的 vars 里），所以线上闸门永远看真实的 scheduledTime。
    */
   TEST_FORCE_SCHEDULED_TIME?: string
+  /**
+   * service binding 到 `index-deviation-agent`（生产走它，不经公网）。
+   * 本地自检用下面两个覆盖。
+   */
+  AGENT?: { fetch: (input: string, init?: RequestInit) => Promise<Response> }
+  /** **只给自检用**：把 agent 指向本地桩。生产不设 */
+  AGENT_URL?: string
+  /** 与 agent worker 共享的调用凭证（两端各 `wrangler secret put AGENT_SECRET`） */
+  AGENT_SECRET?: string
 }
 
 interface ScheduledEventLike {
   scheduledTime: number
   cron: string
+}
+
+/** 只用到 waitUntil。不 import workers-types：这个 worker 是独立构建的小文件 */
+interface WaitUntilLike {
+  waitUntil(promise: Promise<unknown>): void
 }
 
 /** `/api/all` 里本 worker 用到的字段（只声明用到的，多余字段忽略） */
@@ -267,8 +286,18 @@ interface ApiIndexState {
   dev200: number
   actionable: boolean
   flags: Flag[]
+  market: string
+  currency: string
   /** 数据来源与抓取时刻。判定前必须先看它，见文件头第 6 条 */
   meta?: { source?: string; fetchedAt?: string }
+  /**
+   * 下面四项是站点 2026-11 新增的载荷（方案 §4.1）。本 worker **只搬运不解释** ——
+   * 形状由 agent 侧的 zod 校验，这里跟着站点走，避免两处各维护一份类型。
+   */
+  stats?: unknown
+  prior?: unknown
+  window?: unknown
+  hints?: string[]
 }
 
 interface ApiAllPayload {
@@ -637,9 +666,182 @@ function buildStaleNotice(a: {
   return { text, desp: lines.join('\n').trimEnd() }
 }
 
+// ── 告警外接 agent（方案 §2.5 / §4.2 / §9.3）─────────────────────────────
+
+/**
+ * 派发给 agent 的事件。字段与方案 §4.2 一一对应；`stats` / `prior` / `window`
+ * 从载荷原样搬（`unknown`），形状由 agent 的 zod 把关 —— notify 不解释它们。
+ *
+ * `tdSinceLastEvent` 恒为 null：那是 agent 侧的台账知识（它才知道上一次同类事件）。
+ * `context` 恒为 null：基本面由 L2 会话自己现取，站点不提供。
+ */
+interface AgentEvent {
+  eventId: string
+  kind: 'enter' | 'exit'
+  asOf: number
+  index: { id: string; name: string; market: string; currency: string }
+  trigger: {
+    ma: 'dev60' | 'dev200' | null
+    level: number | null
+    dev: number
+    tdSinceLastEvent: number | null
+  }
+  window: unknown
+  stats: unknown
+  prior: unknown
+  context: null
+  peers: Array<{ id: string; dev60: number; actionable: boolean }>
+  hints: string[]
+  dataTrust: { source: string; fetchedAt: string }
+  lastAnalysis: null
+}
+
+/**
+ * 把「本轮变化」翻译成事件。纯函数，只搬字段，不重算任何指标。
+ *
+ * ⚠️ `newly` 只可能来自 `trusted()` 通过的指数（见 `runOnce` 里 `current` 的构造）——
+ * 数据不可信的指数沿用上次状态，永远不会变成「新触发」。所以 `data_untrusted`
+ * 这个 hint 到不了这里；下面是断言而不是分支：真要有人改了上游，让它在日志里响，
+ * 而不是静默发一个「数据其实不可信」的分析事件。
+ */
+function buildAgentEvents(
+  payload: ApiAllPayload,
+  newly: ApiIndexState[],
+  releasedIds: string[],
+  byId: Map<string, ApiIndexState>,
+): AgentEvent[] {
+  const peers = payload.indices.map((i) => ({
+    id: i.indexId,
+    dev60: i.dev60,
+    actionable: i.actionable,
+  }))
+  const multi =
+    payload.indices.filter((i) => i.actionable).length >= 3 ? ['multi_index_trigger'] : []
+
+  const make = (kind: 'enter' | 'exit', i: ApiIndexState): AgentEvent => {
+    if (!trusted(i)) {
+      console.error(`[notify] ${i.indexId} 数据不可信却要派发事件，这是上游逻辑错误`)
+    }
+    // 绑定侧与页面一致：被触发的那条优先，两条都触发取 dev200
+    const hit = i.flags.filter((f) => f.triggered)
+    const side = kind === 'enter' ? (hit.find((f) => f.key === 'dev200') ?? hit[0]) : undefined
+    return {
+      eventId: `${kind}-${i.indexId}-${i.date}`,
+      kind,
+      asOf: i.date,
+      index: { id: i.indexId, name: i.name, market: i.market, currency: i.currency },
+      trigger: {
+        ma: side ? (side.key as 'dev60' | 'dev200') : null,
+        level: side ? side.threshold : null,
+        dev: side ? side.value : i.dev60,
+        tdSinceLastEvent: null,
+      },
+      window: i.window ?? null,
+      stats: i.stats ?? null,
+      prior: i.prior ?? null,
+      context: null,
+      peers,
+      hints: [...(i.hints ?? []), ...multi],
+      dataTrust: {
+        source: i.meta?.source ?? 'unknown',
+        fetchedAt: i.meta?.fetchedAt ?? '',
+      },
+      lastAnalysis: null,
+    }
+  }
+
+  const events: AgentEvent[] = []
+  for (const i of newly) events.push(make('enter', i))
+  for (const id of releasedIds) {
+    const i = byId.get(id)
+    if (i) events.push(make('exit', i))
+  }
+  return events
+}
+
+/** 派发。**任何失败都只留痕，不抛出** —— 它跑在 waitUntil 里，抛了会变成未处理拒绝 */
+async function dispatchAgent(env: Env, events: AgentEvent[]): Promise<void> {
+  if (events.length === 0) return
+  const secret = env.AGENT_SECRET
+  if (!secret) {
+    console.log('[notify] 未配置 AGENT_SECRET，跳过 agent 派发')
+    return
+  }
+  const base = env.AGENT_URL?.replace(/\/+$/, '')
+  const binding = env.AGENT
+  if (!base && !binding) {
+    console.log('[notify] 未配置 AGENT，跳过 agent 派发')
+    return
+  }
+  for (const event of events) {
+    const init: RequestInit = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-secret': secret },
+      body: JSON.stringify(event),
+      signal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
+    }
+    try {
+      const res = base
+        ? await fetch(`${base}/event`, init)
+        : await binding!.fetch('https://agent.internal/event', init)
+      if (!res.ok) {
+        console.error(`[notify] agent 拒收 ${event.eventId}：HTTP ${res.status}`)
+      } else {
+        console.log(`[notify] agent 已接收 ${event.eventId}`)
+      }
+    } catch (err) {
+      console.error(
+        `[notify] agent 派发失败 ${event.eventId}：${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
+  }
+}
+
+/** ISO 周（`2026-W46`），用于 agent 推送的周配额 */
+function isoWeek(d: Date): string {
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
+  const day = t.getUTCDay() || 7
+  t.setUTCDate(t.getUTCDate() + 4 - day)
+  const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1))
+  const week = Math.ceil(((t.getTime() - yearStart.getTime()) / 86400000 + 1) / 7)
+  return `${t.getUTCFullYear()}-W${String(week).padStart(2, '0')}`
+}
+
+/**
+ * 原子性说明：KV 没有 CAS，这里是读—判—写。实际调用是「每个指数的 DO 串行 +
+ * 一天最多几次」的量级，接受这个精度；为此引入 DO 只为计数不划算（方案 §8）。
+ */
+async function takeAgentPushSlot(env: Env): Promise<boolean> {
+  const week = isoWeek(new Date())
+  const raw = await env.ALERT_STATE.get(AGENT_PUSH_WEEK_KEY)
+  let n = 0
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { week?: string; n?: number }
+      if (parsed.week === week && Number.isFinite(parsed.n)) n = Number(parsed.n)
+    } catch {
+      // 坏值当作新的一周重新计数
+    }
+  }
+  if (n >= AGENT_PUSH_WEEKLY_MAX) return false
+  await env.ALERT_STATE.put(AGENT_PUSH_WEEK_KEY, JSON.stringify({ week, n: n + 1 }))
+  return true
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
 // ── 主流程 ─────────────────────────────────────────────────────────────
 
-async function runOnce(env: Env, run: { event: ScheduledEventLike; at: number }): Promise<void> {
+async function runOnce(
+  env: Env,
+  run: { event: ScheduledEventLike; at: number },
+  ctx?: WaitUntilLike,
+): Promise<void> {
   const payload = await fetchAll(env)
   const prev = await readState(env)
   const firstRun = prev === null
@@ -667,6 +869,14 @@ async function runOnce(env: Env, run: { event: ScheduledEventLike; at: number })
 
   const byId = new Map(payload.indices.map((i) => [i.indexId, i]))
   const date = payload.indices[0]?.date ?? 0
+
+  // 告警外接 agent：只在**状态变化**时派发（方案 §2.5）。
+  // 位置必须在任何 push 之前、且用 waitUntil —— agent 失败绝不能让主通知失败。
+  // `firstRun` 也会走这里：那是部署后第一次运行，预期最多 10 条事件，属正常。
+  if (ctx && changed) {
+    const events = buildAgentEvents(payload, newly, releasedIds, byId)
+    if (events.length > 0) ctx.waitUntil(dispatchAgent(env, events))
+  }
 
   // 本轮要不要推状态消息（变了 → 报变化；没变但在水位下 → 提醒一次；否则静默）
   let msg: Msg | null = null
@@ -776,7 +986,44 @@ function runRecordOf(a: {
 }
 
 export default {
-  async scheduled(event: ScheduledEventLike, env: Env): Promise<void> {
+  /**
+   * `POST /push`：agent 分析完把消息交回来，**复用主通知的 push()**。
+   * 这个 worker 以前只有 scheduled（workers_dev: false，公开地址无用途）；
+   * 现在多一个 fetch，仍然只经 service binding 可达。
+   *
+   * 鉴权 fail closed：没配 AGENT_SECRET 就 503，别用「应该没人知道地址」兜底。
+   */
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname !== '/push') return jsonResponse({ ok: false, error: 'not found' }, 404)
+    if (request.method !== 'POST') {
+      return jsonResponse({ ok: false, error: 'method not allowed' }, 405)
+    }
+    const secret = env.AGENT_SECRET
+    if (!secret) return jsonResponse({ ok: false, error: 'not configured' }, 503)
+    if (request.headers.get('x-agent-secret') !== secret) {
+      return jsonResponse({ ok: false, error: 'unauthorized' }, 401)
+    }
+
+    let body: { indexId?: unknown; level?: unknown; text?: unknown; desp?: unknown }
+    try {
+      body = (await request.json()) as typeof body
+    } catch {
+      return jsonResponse({ ok: false, error: 'invalid json' }, 400)
+    }
+    const text = typeof body.text === 'string' ? body.text.trim() : ''
+    if (!text) return jsonResponse({ ok: false, error: 'missing text' }, 400)
+    if (text.length > 400) return jsonResponse({ ok: false, error: 'text too long' }, 400)
+    if (!(await takeAgentPushSlot(env))) {
+      return jsonResponse({ ok: false, skipped: 'quota' }, 429)
+    }
+
+    await push(env, text, typeof body.desp === 'string' ? body.desp : '')
+    console.log(`[notify] agent 推送已投递：${text}`)
+    return jsonResponse({ ok: true })
+  },
+
+  async scheduled(event: ScheduledEventLike, env: Env, ctx?: WaitUntilLike): Promise<void> {
     const at = scheduledAt(event, env)
     try {
       // 闸门：周末 / 非约定时点一律不判定（文件头第 8 条）。只留运行记录，不写 alert-state
@@ -795,7 +1042,7 @@ export default {
         })
         return
       }
-      await runOnce(env, { event, at })
+      await runOnce(env, { event, at }, ctx)
     } catch (err) {
       // 抛出去让 invocation 标记为失败 —— Cloudflare observability 靠它，
       // 静默吞掉就只能在「没收到通知」时两眼一抹黑。

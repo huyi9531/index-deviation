@@ -144,6 +144,7 @@ export const agentOutputSchema = z.object({
 })
 
 export type AgentEvent = z.infer<typeof agentEventSchema>
+export type AlertPrior = z.infer<typeof alertPriorSchema>
 export type AgentOutput = z.infer<typeof agentOutputSchema>
 export type Direction = z.infer<typeof directionSchema>
 export type FalsifierKind = z.infer<typeof falsifierKindSchema>

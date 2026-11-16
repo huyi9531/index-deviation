@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "index-deviation-agent",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-11",
+  "compatibility_flags": ["nodejs_compat"],
+  // 没有任何公开用途：只经 service binding 被 notify / 站点调用。
+  // 与 notify/wrangler.jsonc 的 workers_dev: false 同一条理由（公开地址只会烧额度）。
+  "workers_dev": false,
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    // §9.0.7 探测到的 Workers AI 模型 ID。**留空时不会假装分析过**：
+    // PiHarness 的 run 以 no_model 结束，事件落 status='failed' 并写明原因。
+    "MODEL_ID": ""
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "kv_namespaces": [
+    {
+      // 与站点同一个命名空间（只读用）。键 daily/<id> 存完整 dates + closes，
+      // 结算与 falsifier 判定只读它，不写。
+      "binding": "DAILY_DATA",
+      "id": "9904bc18958e4b63b3f9a388dc67b868"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "IndexAgent", "class_name": "IndexAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["IndexAgent"] }],
+  "triggers": {
+    // 每天一次。**只写钟点、不写星期** —— 星期字段有已知的「差一位」静默 bug
+    // （AGENTS.md 架构第 15 条）。settle 幂等，重复跑只多一次 KV 读。
+    "crons": ["0 3 * * *"]
+  }
+}

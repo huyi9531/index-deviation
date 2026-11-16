@@ -11,12 +11,9 @@
     "enabled": true
   },
   "vars": {
-    // §9.0.7 探测到的 Workers AI 模型 ID。**留空时不会假装分析过**：
-    // PiHarness 的 run 以 no_model 结束，事件落 status='failed' 并写明原因。
-    "MODEL_ID": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
-  },
-  "ai": {
-    "binding": "AI"
+    // 外部模型（DeepSeek 官方）。键走 secret：`wrangler secret put DEEPSEEK_API_KEY`
+    "DEEPSEEK_MODEL": "deepseek-flash",
+    "DEEPSEEK_BASE": "https://api.deepseek.com"
   },
   "kv_namespaces": [
     {

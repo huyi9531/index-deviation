@@ -143,7 +143,53 @@ export const agentOutputSchema = z.object({
   model: z.string(),
 })
 
+/**
+ * 模型只负责它真能负责的部分（方案 §4.3 的“降级版契约”）。
+ *
+ * 不让模型写 eventId / level / priorDirection / generatedAt / model：
+ * 那些它写不对（实测 llama-3.3 会把 eventId 丢掉、把 level 写成别的词），
+ * 而且写错一次就整条丢弃。**代码补全比要求模型照抄更可靠**，也符合「数字由代码产生」。
+ */
+export const modelOutputSchema = z.object({
+  verdict: z.enum(['routine', 'abnormal', 'insufficient_data']),
+  reason: z.string().min(1).max(80),
+  direction: z.object({
+    value: directionSchema,
+    horizonTd: z.union([z.literal(20), z.literal(60)]),
+    confidence: z.number().min(0).max(1),
+    revision: z.enum(['none', 'weaken', 'strengthen', 'flip']),
+    revisionReason: z.string().nullable().optional(),
+  }),
+  evidence: z
+    .array(
+      z.object({
+        factId: z.string().nullable().optional(),
+        tag: z.enum(['verified', 'rumor', 'inference']),
+        claim: z.string(),
+      }),
+    )
+    .default([]),
+  rebuttal: z.string().min(1),
+  uncovered: z.array(z.string()).default([]),
+  // id / desc / checkAt 都是**可缺省**的：模型只负责 kind + params（它真正能判定的部分），
+  // 其余由 toAgentOutput 补（实测 DeepSeek 只给 kind/params，缺 id/desc/checkAt）
+  falsifiers: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64).optional(),
+        kind: falsifierKindSchema,
+        params: z.record(z.string(), z.union([z.number(), z.string()])),
+        desc: z.string().min(1).optional(),
+        checkAt: z.number().int().optional(),
+      }),
+    )
+    .default([]),
+  hintsUsed: z.array(z.string()).default([]),
+  thesisRef: z.string().nullable().optional(),
+})
+
 export type AgentEvent = z.infer<typeof agentEventSchema>
+export type ModelOutput = z.infer<typeof modelOutputSchema>
 export type AlertPrior = z.infer<typeof alertPriorSchema>
 export type AgentOutput = z.infer<typeof agentOutputSchema>
 export type Direction = z.infer<typeof directionSchema>

@@ -15,9 +15,10 @@ npm run dev                                            # http://127.0.0.1:8787
 
 两个本地坑（都实测过）：
 
-- **`env.AI` 在本地只能走 remote 代理**，沙箱/无 token 环境会以
-  `Failed to start the remote proxy session` 退出。做纯 HTTP 冒烟时临时复制一份
-  去掉 `ai` 绑定的配置再 `wrangler dev -c <那份>`，跑完删掉 —— 不要提交它。
+- 模型走 **DeepSeek 官方 API**（`https://api.deepseek.com`），本地跑需要
+  `DEEPSEEK_API_KEY`（写进 `.dev.vars`）——`wrangler secret put DEEPSEEK_API_KEY` 只管线上。
+- 本机的 `env.AI` remote 代理不可用（直接 `env.AI.run` 会返回 internal error），
+  所以不要再把模型路径挂在 Workers AI 上。
 - 仓库根一旦 `vite build` 过，`.wrangler/deploy/config.json` 会让 `wrangler dev`
   报「同时存在用户配置与 deploy 配置」；把它挪走再起。
 
@@ -34,8 +35,9 @@ wrangler secret put AGENT_SECRET -c wrangler.jsonc
 wrangler deploy -c wrangler.jsonc
 ```
 
-`vars.MODEL_ID` 留空时事件会落 `status='failed'`（PiHarness 以 `no_model` 结束），
-不会假装分析过 —— 填之前先按方案 §9.0.7 探测模型 ID。
+模型 ID 在 `vars.DEEPSEEK_MODEL`（默认 `deepseek-flash` = DeepSeek-V4.1-Flash）。
+`reasoning_effort` 必须留在 low：默认 high 时 200 个 token 会全被 reasoning 吃掉、
+content 为空（实测）。
 
 ## 已知约束
 

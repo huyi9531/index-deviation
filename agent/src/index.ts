@@ -12,13 +12,9 @@
  * （下一步接），表结构在 db.ts，结构校验在 schema.ts。
  */
 import { DurableObject } from 'cloudflare:workers'
-import { createModels } from '@earendil-works/pi-ai/models'
-import { createRegistry, Harness } from '@earendil-works/pi-durable'
-import { PiHarness } from 'agents/harness/pi'
-import { Lifecycle } from 'agents/lifecycle'
-import { createAI } from 'agents/models/pi-ai'
 import { analyse } from './agent'
 import { initSchema } from './db'
+import { chat, type LlmEnv } from './llm'
 import { agentEventSchema, type AgentEvent, type AgentOutput, type Direction } from './schema'
 import {
   evaluateFalsifier,
@@ -30,14 +26,11 @@ import {
 } from './settle'
 import type { FalsifierKind } from './schema'
 
-interface Env {
-  AI: Ai
+interface Env extends LlmEnv {
   DAILY_DATA: KVNamespace
   IndexAgent: DurableObjectNamespace<IndexAgent>
   /** 与 notify 共享的调用凭证。未配置时**拒绝所有请求**（fail closed） */
   AGENT_SECRET?: string
-  /** Workers AI 模型 ID；留空时事件落 failed（不会假装分析过） */
-  MODEL_ID?: string
   /** service binding 到 notify，用它的 POST /push 把 L2 结论推给微信 */
   NOTIFY?: { fetch: (input: string, init?: RequestInit) => Promise<Response> }
   /** **只给自检用**：把推送端点指向本地桩。生产不设 */
@@ -45,12 +38,8 @@ interface Env {
 }
 
 const SECRET_HEADER = 'x-agent-secret'
-/**
- * 一次 run 的工具轮上限。方案 §8 写的是 L1 6 / L2 16，但 PiHarness 的 `maxTurns`
- * 只在构造时设一次（同一份 storage 上开两个 harness 不现实），所以取 12 作为统一上限。
- * 这是成本兜底，不是质量旋钮。
- */
-const MAX_TURNS = 12
+/** 模型 ID 的默认值（与 llm.ts 一致；改这里要一起改） */
+const DEFAULT_MODEL = 'deepseek-flash'
 const LEDGER_LIMIT = 100
 
 const json = (body: unknown, status = 200): Response =>
@@ -150,34 +139,8 @@ export default {
  * 平台残留触发都会重放），主键冲突不该变成 500。
  */
 export class IndexAgent extends DurableObject<Env> {
-  private readonly ai: ReturnType<typeof createAI> | null
-  private readonly registry: ReturnType<typeof createRegistry>
-  private readonly harness: PiHarness
-  /** Lifecycle 的句柄。必须留引用：它持有 alarm 与 job 队列的状态 */
-  private readonly lifecycle: unknown
-
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    // 缺 AI 绑定（本地去掉了 ai 的调试配置）时留 null，而不是在构造期抛错 ——
-    // 否则 DO 连台账都打不开
-    this.ai = this.env.AI ? createAI({ binding: this.env.AI }) : null
-    this.registry = createRegistry()
-    const modelId = this.env.MODEL_ID?.trim()
-    const model = modelId && this.ai ? this.ai(modelId) : undefined
-    this.harness = new PiHarness({
-      harness: ({ storage, context, onWake }) => {
-        const models = createModels()
-        if (this.ai) models.setProvider(this.ai.provider)
-        return Harness.open(storage, { models, registry: this.registry, onWake }, context)
-      },
-      defaults: {
-        ...(model ? { model } : {}),
-        // 分诊不需要长思考；推理档位调高只会烧 token
-        thinkingLevel: 'low',
-        maxTurns: MAX_TURNS,
-      },
-    })
-    this.lifecycle = Lifecycle.install(this).use(this.harness)
     ctx.blockConcurrencyWhile(async () => {
       initSchema(ctx.storage.sql)
     })
@@ -258,7 +221,8 @@ export class IndexAgent extends DurableObject<Env> {
         .toArray()[0]
       if (done && String(done.status) === 'ok') return
 
-      const result = await analyse(this.harness, this.env.MODEL_ID, event)
+      const modelId = this.env.DEEPSEEK_MODEL ?? DEFAULT_MODEL
+      const result = await analyse((messages) => chat(this.env, messages), modelId, event)
       if (!result.ok) {
         this.sql.exec(
           `UPDATE ag_journal SET status = ?, reject_reason = ? WHERE event_id = ?`,

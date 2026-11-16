@@ -47,7 +47,7 @@ export function flipDistance(prior: Direction, next: Direction): number {
   return one.has(`${prior}|${next}`) ? 1 : 2
 }
 
-interface GateResult {
+export interface GateResult {
   output: AgentOutput
   /** false = 至少有一项被判回先验（仍会落库，但用先验值） */
   accepted: boolean

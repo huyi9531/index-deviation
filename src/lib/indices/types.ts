@@ -520,3 +520,57 @@ export interface OverviewPayload {
   generatedAt: string
   rows: OverviewRow[]
 }
+
+/* ─────────────── 外接 agent 的载荷字段（2026-11 新增，方案 §4.1） ─────────────── */
+
+/**
+ * agent 的方向取值。
+ *
+ * `reduce` 只能由 `long` 降下来（方案 §5.3），**先验（prior）永远不产出它** ——
+ * 先验只出 long / neutral / avoid，「减仓」这类主张必须由带证据的 L2 提出。
+ */
+export type Direction = 'long' | 'neutral' | 'avoid' | 'reduce'
+
+/**
+ * 绑定侧（被触发的那条水位）的统计底账。
+ *
+ * 每一项都由 `stats.ts` 的 `thresholdRow` / `baselineRates` 直接搬来，
+ * 不在这里重算任何指标 —— agent 侧同理（方案 §2.4 约束 1）。
+ */
+export interface AlertStats {
+  /** 描述的是哪条水位（未触发时取默认展示的那条，见 service.ts 的 pickSide） */
+  ma: MaKey
+  /** 该水位的阈值（如 -7） */
+  threshold: number
+  /** 去重叠后的独立信号段数 */
+  episodes: number
+  /** 满足条件的交易日数 */
+  sampleDays: number
+  /** 统计窗口口径：`robust`/`fragile` 用全样本，`eraOnly` 用当前时代（方案 §5.2） */
+  windowRule: 'full' | 'era'
+  /** 窗口起止（YYYYMMDD，含两端） */
+  windowFrom: number
+  windowTo: number
+  post20: { winRate: number; median: number; baseline: number }
+  post60: { winRate: number; median: number; baseline: number }
+}
+
+/**
+ * 方向先验：由代码按方案 §5.2 算，agent 不可修改（越权会被 rules.ts 打回）。
+ *
+ * ⚠️ `evidence` 不是装饰：`fragile` / `none` 时先验恒为中性、置信度 0 ——
+ * 那些格子的历史胜率在本仓的标定里已被判为「样本外翻负」，把它翻译成方向
+ * 就是把「历史频率」冒充「统计优势」（AGENTS.md 第 4 条 + registry 的 TRIGGER_LABEL）。
+ */
+export interface AlertPrior {
+  direction20: Direction
+  direction60: Direction
+  confidence20: number
+  confidence60: number
+  /** 人类可读的推导过程，一行 */
+  rule: string
+  /** 绑定侧的统计证据级别，与 registry.ts 的 EvidenceGrade 是同一个联合类型 */
+  evidence: 'robust' | 'eraOnly' | 'fragile' | 'none'
+  /** 绑定侧没有可用水位（该项 action 为 null，或 evidence === 'none'） */
+  actionIsNull: boolean
+}

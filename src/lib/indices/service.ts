@@ -8,11 +8,21 @@
  */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { INDICES, actionOf, indexById } from './registry'
-import { buildDashboard, buildOverviewRow, buildStats, extremesFor } from './queries'
+import { INDICES, actionOf, evidenceOf, indexById } from './registry'
+import { activeErasFor, buildDashboard, buildOverviewRow, buildStats, extremesFor } from './queries'
 import { buildSeries } from './series'
-import { waterTriggered } from './stats'
-import type { ComputedSeries, DataMeta, EraId, MaKey, OverviewPayload, RangeId } from './types'
+import { baselineRates, eraWindow, thresholdRow, waterTriggered } from './stats'
+import { computeHints, derivePrior } from './prior'
+import type { EvidenceGrade, MarketId } from './registry'
+import type {
+  AlertStats,
+  ComputedSeries,
+  DataMeta,
+  EraId,
+  MaKey,
+  OverviewPayload,
+  RangeId,
+} from './types'
 
 const INDEX = z.string().min(1).max(32)
 const RANGE = z.enum(['5y', '10y', '20y', 'max'])
@@ -211,6 +221,9 @@ export async function alertState(indexId: string) {
   const dev60 = series.dev60[i]
   const dev200 = series.dev200[i]
 
+  const triggered60 = action.dev60 !== null && dev60 <= action.dev60
+  const triggered200 = action.dev200 !== null && dev200 <= action.dev200
+
   const flags = [
     {
       key: 'dev60',
@@ -220,7 +233,7 @@ export async function alertState(indexId: string) {
           : `60 日偏离度 ≤ ${action.dev60}%`,
       value: round(dev60),
       threshold: action.dev60,
-      triggered: action.dev60 !== null && dev60 <= action.dev60,
+      triggered: triggered60,
     },
     {
       key: 'dev200',
@@ -230,9 +243,35 @@ export async function alertState(indexId: string) {
           : `200 日偏离度 ≤ ${action.dev200}%`,
       value: round(dev200),
       threshold: action.dev200,
-      triggered: action.dev200 !== null && dev200 <= action.dev200,
+      triggered: triggered200,
     },
   ]
+
+  /**
+   * 绑定侧：被触发的那条优先，两条都触发取 dev200（与 `stats.ts` 的
+   * `bindingLevel` 规则①同源）。都没触发时默认展示 dev60（更浅、更早报警），
+   * dev60 无水位才退到 dev200，两项都无则 null。
+   */
+  const side: MaKey | null = triggered200
+    ? 'dev200'
+    : triggered60
+      ? 'dev60'
+      : action.dev60 !== null
+        ? 'dev60'
+        : action.dev200 !== null
+          ? 'dev200'
+          : null
+  const evidence: EvidenceGrade = side === null ? 'none' : evidenceOf(def.id, side)
+  const statsWindow = windowFor(series, def.market, evidence)
+  const level = side === null ? null : action[side]
+  const stats = side === null || level === null ? null : buildAlertStats(series, side, level, evidence, statsWindow)
+  const prior = derivePrior(stats, evidence, side === null)
+  // 60 日窗口：给 agent 看形状，不让它重算（方案 §4.1）
+  const recent = {
+    dev: series[side ?? 'dev60'].slice(-60),
+    close: series.close.slice(-60),
+  }
+  const hints = side === null ? [] : computeHints(series, statsWindow, side)
 
   return {
     indexId: def.id,
@@ -250,6 +289,10 @@ export async function alertState(indexId: string) {
     flags,
     // 与页面「触发关注」同源同义（stats.ts 的 waterTriggered），不再是另一套判定
     actionable: waterTriggered(dev60, dev200, action),
+    stats,
+    prior,
+    window: recent,
+    hints,
   }
 }
 
@@ -257,6 +300,64 @@ export async function alertState(indexId: string) {
 export async function alertStateAll() {
   const all = await Promise.all(INDICES.map((def) => alertState(def.id)))
   return all.filter((x) => x !== null)
+}
+
+/**
+ * 统计窗口口径（方案 §5.2）：`eraOnly` 用当前时代（`activeErasFor` 的最后一段），
+ * 其余（robust / fragile / none）用全样本。
+ *
+ * 两档不能混：`eraOnly` 的定义就是「全样本不成立、当前时代成立」，用全样本
+ * 会得到与 registry 的 EVIDENCE 相反的结论。
+ */
+function windowFor(
+  series: ComputedSeries,
+  market: MarketId,
+  evidence: EvidenceGrade,
+): { from: number; to: number } {
+  const full = { from: 0, to: series.dates.length }
+  if (evidence !== 'eraOnly') return full
+  const eras = activeErasFor(market, series.dates[0])
+  const era = eras[eras.length - 1]
+  return era ? eraWindow(series, era) : full
+}
+
+/**
+ * 把绑定侧水位的统计底账拼出来。全部来自 `thresholdRow` / `baselineRates`，不重算。
+ * 样本不足（NaN）时返回 null —— 宁可让 agent 拿到 null（→ insufficient_data），
+ * 也不要把 NaN 序列化成 null 混进「有值」的字段里。
+ */
+function buildAlertStats(
+  series: ComputedSeries,
+  side: MaKey,
+  level: number,
+  evidence: EvidenceGrade,
+  w: { from: number; to: number },
+): AlertStats | null {
+  const row = thresholdRow(series, side, w, level, 'below')
+  const base = baselineRates(series, w)
+  const h20 = row.horizons.find((h) => h.days === 20)
+  const h60 = row.horizons.find((h) => h.days === 60)
+  const b20 = base.find((b) => b.days === 20)
+  const b60 = base.find((b) => b.days === 60)
+  if (!h20 || !h60 || !b20 || !b60) return null
+  if (!Number.isFinite(h20.winRate) || !Number.isFinite(h60.winRate)) return null
+  if (!Number.isFinite(b20.winRate) || !Number.isFinite(b60.winRate)) return null
+
+  return {
+    ma: side,
+    threshold: level,
+    episodes: row.episodes,
+    sampleDays: row.sampleDays,
+    windowRule: evidence === 'eraOnly' ? 'era' : 'full',
+    windowFrom: series.dates[w.from] ?? series.dates[0],
+    windowTo: series.dates[Math.min(w.to, series.dates.length) - 1] ?? series.dates[series.dates.length - 1],
+    post20: { winRate: r4(h20.winRate), median: r4(h20.median), baseline: r4(b20.winRate) },
+    post60: { winRate: r4(h60.winRate), median: r4(h60.median), baseline: r4(b60.winRate) },
+  }
+}
+
+function r4(v: number): number {
+  return Math.round(v * 10000) / 10000
 }
 
 function round(v: number): number {

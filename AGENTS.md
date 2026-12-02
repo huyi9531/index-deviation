@@ -11,6 +11,8 @@
 Tailwind v4 + Zod 4，目标运行时 Cloudflare Workers（`@cloudflare/vite-plugin`）。
 图表全部为手写 SVG，无图表库依赖，SSR 直出。
 线上：<https://index.aiconductor.top（Cloudflare> Workers，worker 名 `index-deviation`）。
+另有一个 **Windows 桌面常驻浮窗**（`windows/float/`，C# + WinForms，只读 `/api/all`），
+见下方「Windows 桌面浮窗」一节。
 
 ## 项目结构与模块组织
 
@@ -45,6 +47,8 @@ scripts/
 notify/                 ★ 独立的触发通知 worker（不属于站点构建）：index.ts + wrangler.jsonc，
                         配套 .smoke/notify-check.mjs（自检）、notify-stub.mjs（测试桩）
                         与 notify-audit.mjs（只读排查：cron 记录/实际调用点/KV）
+windows/float/          ★ Windows 桌面常驻浮窗（C# 5 + WinForms，csc 直接编译，见下节）
+docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n2.html / float-ticker.html）
 ```
 
 分层规则：`series.ts`/`stats.ts`/`queries.ts` 必须保持同构（无 fetch/缓存）；
@@ -69,6 +73,8 @@ notify/                 ★ 独立的触发通知 worker（不属于站点构建
 | `node .smoke/notify-check.mjs` | 通知 worker 自检（**全程离线**，两轮二十场景断言，约 3 分钟） |
 | `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
+| `cd windows/float && build.cmd` | 编译浮窗 exe（**先 taskkill 掉运行中的实例**，见浮窗一节） |
+| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，26 条断言，退出码 0 = 全过） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
 `npm_path` 相关错误——绕开方式是 node 直调：
@@ -145,8 +151,8 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
    | 位置 | 缓存的东西 | 什么时候递增 |
    | --- | --- | --- |
-   | `service.ts` 的 `CACHE_VERSION`（现值 14） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
-   | `source.server.ts` 的 `payload/vN`（现值 v12） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
+   | `service.ts` 的 `CACHE_VERSION`（现值 18） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
+   | `source.server.ts` 的 `payload/vN`（现值 v15） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
    | `source.server.ts` 的 `daily-vN`（现值 v3） | Cache API 里的**原始 CSV 数据** | **只有 DailyData 结构或数据口径变了才动** |
 
    漏掉前两个，TTL 20 分钟内旧 payload 会一直被命中，表现为「修复没生效」。
@@ -170,6 +176,19 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    分级（`registry.ts` 的 `EVIDENCE` 表，UI 读它）：`robust` ①②都过 /
    `eraOnly` 只有 ③ 过 / `fragile` ① 过但 ② 翻负 / `none` 无水位。
    2026-09 重标后：**4 robust / 3 eraOnly / 12 fragile / 1 none**。
+
+   ⚠️ **上涨侧水位（2026-12 加）**：`ActionLevels` 现有 `up60` / `up200` 四个字段，
+   判据与下跌侧完全对称、只翻方向 —— 之后 60 日超额要 **≤ −3pp**（涨到高位之后表现更差）。
+   标定命令 `node .smoke/calibrate.mjs --side=up`，结果 20 格里 10 格有水位
+   （4 robust：纳指/创业板/科创50 的 up60 与恒生科技的 up60）。
+   **不提高门槛是实测结论**：门槛从 +3 抬到 +6，robust 从 4 格掉到 1 格 ——
+   「涨得多」比「涨一点点」更不可靠，与「涨多了该卖」的直觉相反。
+   沪深300 / 中证A500 / 中证500 / 日经 的上涨侧**全为 null**，因为它们的全样本超额是
+   正的（+3.4 ~ +10.7pp，涨了还涨的动量）—— 这不是漏标，是数据。
+
+   `waterTriggered()` 与 `currentStatus()` 都是双向的；`currentStatus` 另有
+   `triggeredSide: 'down' | 'up' | null`，详情页据此决定写「已进入」还是「还需跌」。
+   **`bindingLevel()` 仍只认下跌侧**，浮窗用的双向版本是 `actionBinding()`。
 
    ⚠️ **「值得关注」这个措辞只在 robust / eraOnly 出现**（见 `registry.ts` 的
    `TRIGGER_LABEL`）。fragile 的格子照旧参与触发（判定逻辑不变），但标签写
@@ -528,3 +547,85 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 每个指数的水位来源、段数与局限都写在 `registry.ts` 标定结果表及其后的 ⚠️ 段落里，
 改任何一个水位前先把那几段读完。
+
+## Windows 桌面浮窗（windows/float）
+
+屏幕角落的常驻小牌子：告诉你现在有几个指数偏得厉害、是哪一个。
+**只读 `/api/all`，不做任何判定。** 规格 `docs/proto/float-spec.md`，
+视觉定稿 `docs/proto/float-n2.html`，折叠轮播原型 `docs/proto/float-ticker.html`。
+
+技术栈：.NET Framework 4.x + WinForms，用系统自带的
+`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 直接编译成单个 exe
+（**75 KB 左右，无 dotnet SDK / MSBuild / VS 依赖**）。C# 5：无字符串插值、无 `?.`、无 `nameof`。
+
+```
+windows/float/
+  build.cmd      一行编译（csc /target:winexe /win32icon）
+  Program.cs     入口：单实例 Mutex、DPI 感知、--selftest / --dump / --base= 三种模式
+  FloatForm.cs   窗口：无边框、TopMost、全自绘、轮播、详情卡、拖动、右键菜单
+  AppState.cs    轮询与状态机：退避、数据三态、触发集合差集算「新增」
+  ApiClient.cs   WebClient + 15s 硬超时 + 解析 → FloatSnapshot
+  Json.cs        迷你 JSON 解析器（不引 System.Web.Extensions，否则 exe 涨到 200 KB+）
+  Models.cs      IndexRow / FloatSnapshot + Fmt（对数换算、北京时区、均线标签）
+  SelfTest.cs    --selftest 的 26 条纯逻辑断言
+  AutoStart.cs   HKCU Run 键读写
+```
+
+### 客户端零判定（硬约束）
+
+是否触发读 `actionable` / `flags[].triggered`；该看哪条均线读 `binding`
+（`dev60` → 「60日均价」，`dev200` → 「200日均价」）；数据是否新鲜读
+`meta.source` + 3 小时（与 `notify/index.ts` 的 `trusted()` 同口径）。
+**客户端自己比一次阈值就是第二套判定** —— 站点为此返工过（架构第 12 条）。
+
+`/api/all` 的 `binding` / `bindingDev` / `triggeredSide` 是专为浮窗加的
+（`stats.ts` 的 `actionBinding()`）。改这三个字段或它们的语义，
+**必须同步抬 `CACHE_VERSION` 与 `payload/vN`** —— 结构变了 key 不变，旧负载会一直被命中。
+
+### 折叠态轮播
+
+收起时轮播已触发的那几个（`创业板指 低 26%` → `恒生科技 低 23%`）：
+3 秒一条、200ms 淡出 + 200ms 淡入、**悬停暂停**；展开时改回计数（列表就在下面，轮播是重复信息）。
+两条以上才轮播；零条显示「N 个都在均价附近」。
+
+**不能做成交叉淡化**：新旧两条同时画在同一位置，字会叠成一团糊影，必须串行。
+
+### 踩过的坑（都实测过）
+
+1. **编译前必须先退出正在运行的 exe**，否则 `CS0016 另一个进程正在使用此文件`
+2. **`build.cmd` 必须全 ASCII**：UTF-8 写中文注释时 cmd 按 GBK 解析，括号块断行，
+   报 `'exist' 不是内部或外部命令`
+3. **`WebClient.Timeout` 对异步方法无效**：配了 15 秒实测挂了 **85 秒**才返回，
+   `正在获取…` 一直转。必须 `Task.WhenAny` + `CancelAsync` 兜底
+4. **`QUNS_BUSY(2)` 不等于全屏**：窗口最大化、系统「忙」时也返回 2，浮窗会每 5 秒
+   隐藏/显示来回闪。只认 3（D3D 全屏）和 4（演示模式）
+5. **截图脚本必须自己 `SetProcessDPIAware`**：PowerShell 默认拿逻辑坐标，窗口在物理坐标上，
+   按逻辑坐标裁右下角根本截不到（曾一度以为窗口没显示）
+6. **颜色只回答「有没有到极端」**，不回答涨跌：只有 `actionable` 才上色，
+   否则科创50 涨 0.05% 也是红的，看着像「到极端了」
+7. **拖动阈值 3 逻辑像素**：低于它算点击，否则点一下展开会顺带把窗口挪偏
+8. **部署时 `workers/routes` 需要 Zone 权限**：token 有 Account 级的 Workers Scripts
+   但没有 `Zone → Workers Routes · Edit` 时，脚本能上传、最后更新路由那步报
+   `No access to the specified resource`。不影响已绑定域名的服务，但改路由会失败
+
+### 修改与验证流程
+
+```cmd
+cd windows/float
+taskkill /IM IndexFloat.exe /F        :: 必须先退出，否则写不进 exe
+build.cmd                             :: 出 IndexFloat.exe
+IndexFloat.exe --selftest             :: 26 条断言，退出码 0 = 全过（离线、不联网）
+IndexFloat.exe --base=http://localhost:4173   :: 连本地 preview 验证尚未部署的字段
+```
+
+- `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、对数换算、时区、载荷形状）
+- UI 只能靠截图目视：编译 → 运行 → 截图 → 看图。`shots/` 与 exe 都在 `.gitignore`
+- 桌面那份是**副本**（`D:\桌面\IndexFloat.exe`），重新编译后要手动复制，
+  或改成快捷方式指向仓库里的 exe
+- 开机自启写 `HKCU\...\Run`（值名 `IndexDeviationFloat`，**带引号**的 exe 全路径），
+  不写 HKLM —— 不需要管理员权限。路径有空格时不带引号会被拆成「程序名 + 参数」，开机静默失败
+
+### 验证边界
+
+`check.mjs` 对**线上并发**跑会 503（免费版 Worker 的 CPU 预算被十几个并发请求打爆），
+报出的 FAIL 是假阳性 —— 线上只能串行单发验证，`check.mjs` 留给 preview 用。

@@ -408,7 +408,12 @@ export function revertStats(
 }
 
 /**
- * 是否跌破该指数任一**标定水位**。
+ * 是否触达该指数任一**标定水位（两侧都算）**。
+ *
+ * - 下跌侧：`dev <= dev60/dev200` → 跌到低位
+ * - 上涨侧：`dev >= up60/up200` → 涨到高位
+ *
+ * 两侧对称，都只是「当前位置」的事实陈述，不含涨跌预测。
  *
  * 这是「现在该不该关注」的唯一判定口径：页面「触发关注」计数与 `/api` 的
  * `actionable` 字段都必须调它。两处曾经各写了一份自己的判定，2026-09 科创50
@@ -418,15 +423,25 @@ export function revertStats(
  * 只看分位、不含统计优势；水位是逐指数标定、有实测超额支撑的门槛。
  * 纳斯达克100 的 dev200 至今没有水位（全样本与当前时代都为负），所以那个口径永远
  * 不会触发它 —— 这正是产品「没有统计优势就不诱导操作」的立场，若改用分位判定就会破坏它。
- * （它的 dev60 在 2026-09 由「当前时代」复核补上了 -10%，见 registry.ts 的标定结果表。）
  */
 export function waterTriggered(
   dev60: number,
   dev200: number,
-  action: { dev60: number | null; dev200: number | null },
+  action: {
+    dev60: number | null
+    dev200: number | null
+    up60?: number | null
+    up200?: number | null
+  },
 ): boolean {
-  const below = (value: number, level: number | null) => level !== null && value <= level
-  return below(dev60, action.dev60) || below(dev200, action.dev200)
+  const below = (v: number, l: number | null | undefined) => l != null && v <= l
+  const above = (v: number, l: number | null | undefined) => l != null && v >= l
+  return (
+    below(dev60, action.dev60) ||
+    below(dev200, action.dev200) ||
+    above(dev60, action.up60) ||
+    above(dev200, action.up200)
+  )
 }
 
 /**
@@ -468,7 +483,12 @@ export function bindingLevel(
 export function currentStatus(
   s: ComputedSeries,
   era: Era,
-  action: { dev60: number | null; dev200: number | null } = ACTION_LEVEL,
+  action: {
+    dev60: number | null
+    dev200: number | null
+    up60?: number | null
+    up200?: number | null
+  } = ACTION_LEVEL,
 ): CurrentStatus {
   const n = s.dates.length
   const i = n - 1
@@ -511,6 +531,14 @@ export function currentStatus(
 
   const signal = { tone, ...SIGNALS[tone] }
 
+  // 触发了哪一侧（详情页据此决定写「已进入」还是「还需跌」）
+  const downHit =
+    (action.dev60 !== null && s.dev60[i] <= action.dev60) ||
+    (action.dev200 !== null && s.dev200[i] <= action.dev200)
+  const upHit =
+    (action.up60 != null && s.dev60[i] >= action.up60) ||
+    (action.up200 != null && s.dev200[i] >= action.up200)
+
   return {
     date: s.dates[i],
     close: s.close[i],
@@ -523,6 +551,7 @@ export function currentStatus(
     toThreshold60: priceMoveTo(s.dev60[i], action.dev60),
     toThreshold200: priceMoveTo(s.dev200[i], action.dev200),
     waterTriggered: waterTriggered(s.dev60[i], s.dev200[i], action),
+    triggeredSide: downHit ? 'down' : upHit ? 'up' : null,
     signal,
     rankText60: rankText(pct60, '低于'),
     rankText200: rankText(pct200, '低于'),

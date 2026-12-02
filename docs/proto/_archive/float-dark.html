@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>偏离度浮窗 · 四个内容版本</title>
+<style>
+  :root{
+    --bg:#090A0C;
+    --card:#141719;
+    --line:rgba(255,255,255,.075);
+    --ink:#E9E5DD;
+    --dim:#9A948A;
+    --faint:#6E6A62;
+    --ghost:#4A4741;
+    --hot:#D8A03E;
+    --neg:#7FB39A;
+    --pos:#CF7A60;
+    --mf:Consolas,"SF Mono",ui-monospace,Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",
+      "Microsoft YaHei",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg);color:var(--ink);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;
+    padding:96px 48px 140px;
+  }
+  main{max-width:1380px;margin:0 auto}
+
+  /* ---------- 标题 ---------- */
+  .lede h1{font-size:25px;font-weight:600;letter-spacing:-.02em;margin:0 0 12px}
+  .lede p{margin:0;font-size:13px;color:var(--dim);line-height:1.75;max-width:720px}
+  .lede code{font-family:var(--mf);font-size:11.5px;color:#B6B0A6}
+
+  /* ---------- 分组 ---------- */
+  .grp{margin-top:88px}
+  .grp h2{
+    font-size:11px;font-weight:500;letter-spacing:.18em;color:#5C5851;
+    margin:0 0 8px;text-transform:uppercase;
+  }
+  .grp .sub{font-size:12.5px;color:#6E6A62;margin:0 0 34px;line-height:1.75;max-width:700px}
+  .row{display:grid;grid-template-columns:repeat(4,252px);gap:58px 56px;
+    align-items:stretch;justify-content:center}
+  figure{margin:0;width:252px;display:flex;flex-direction:column}
+  figcaption{margin-top:auto;padding-top:18px;font-size:11.5px;line-height:1.7;color:#6E6A62}
+  figcaption b{display:block;color:#B6B0A6;font-size:12px;font-weight:500;margin-bottom:3px}
+
+  /* ---------- 浮窗 ---------- */
+  .fw{
+    width:252px;border-radius:10px;background:var(--card);
+    border:1px solid var(--line);overflow:hidden;position:relative;
+    font-family:var(--sans);user-select:none;
+    box-shadow:0 24px 56px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .fw-hd{
+    display:flex;align-items:center;gap:7px;height:38px;padding:0 11px;
+    border-bottom:1px solid var(--line);cursor:pointer;
+  }
+  .fw-hd .n{font-family:var(--mf);font-size:15px;font-weight:600;letter-spacing:-.03em}
+  .fw-hd .of{font-size:10.5px;color:var(--faint)}
+  .fw-hd .tm{margin-left:auto;font-family:var(--mf);font-size:10px;color:var(--faint)}
+  .fw-ft{
+    display:flex;align-items:center;padding:7px 11px 8px;font-size:9px;
+    color:var(--ghost);border-top:1px solid var(--line);letter-spacing:.03em;
+  }
+  .fw-ft .rt{margin-left:auto;color:var(--faint)}
+  .led{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:#5FA57F;
+    box-shadow:0 0 0 2px rgba(95,165,127,.14)}
+  .fw.closed .fw-bd,.fw.closed .fw-ft{display:none}
+  .fw.closed .fw-hd{border-bottom:0}
+
+  /* ---------- V1 清单 ---------- */
+  .fw--v1 .fw-bd{padding:3px 0 6px}
+  .fw--v1 .r{position:relative;display:flex;align-items:center;height:25px;
+    padding:0 11px 0 13px;gap:7px;cursor:pointer}
+  .fw--v1 .nm{flex:1;min-width:0;font-size:12px;color:#B6B0A6;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
+  .fw--v1 .ma{font-family:var(--mf);font-size:8.5px;color:var(--ghost);letter-spacing:.03em}
+  .fw--v1 .v{width:48px;text-align:right;font-family:var(--mf);font-size:12.5px;
+    font-variant-numeric:tabular-nums;color:#5F8A75;letter-spacing:-.01em}
+  .fw--v1 .v.pos{color:#A9604B}
+  .fw--v1 .r.hit:before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;
+    background:var(--hot)}
+  .fw--v1 .r.hit.weak:before{background:#8A6A2C}
+  .fw--v1 .r.hit .nm{color:#F3F0E9}
+  .fw--v1 .r.hit .v{color:var(--neg)}
+  .fw--v1 .r:hover{background:rgba(255,255,255,.045)}
+
+  /* ---------- V2 矩阵 ---------- */
+  .fw--v2 .fw-bd{padding:0 0 6px}
+  .fw--v2 .hd2{display:flex;align-items:center;height:19px;padding:0 11px 0 13px;
+    font-family:var(--mf);font-size:8.5px;color:var(--ghost);letter-spacing:.06em}
+  .fw--v2 .hd2 .nm{flex:1}
+  .fw--v2 .hd2 .c{width:50px;text-align:right}
+  .fw--v2 .r{position:relative;display:flex;align-items:center;height:24px;
+    padding:0 11px 0 13px;cursor:pointer}
+  .fw--v2 .nm{flex:1;min-width:0;font-size:11.5px;color:#B6B0A6;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--v2 .c{width:50px;text-align:right;font-family:var(--mf);font-size:11.5px;
+    font-variant-numeric:tabular-nums;color:#6E6A62;letter-spacing:-.01em}
+  .fw--v2 .c.on{color:var(--hot);font-weight:600}
+  .fw--v2 .c.na{color:#33312D}
+  .fw--v2 .r:hover{background:rgba(255,255,255,.045)}
+
+  /* ---------- V3 距离 ---------- */
+  .fw--v3 .fw-bd{padding:3px 0 6px}
+  .fw--v3 .r{position:relative;display:flex;align-items:center;height:25px;
+    padding:0 11px 0 13px;gap:8px;cursor:pointer}
+  .fw--v3 .nm{flex:1;min-width:0;font-size:12px;color:#8E8A82;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--v3 .t{font-size:9.5px;color:var(--ghost);letter-spacing:.08em;
+    width:26px;text-align:right}
+  .fw--v3 .v{width:44px;text-align:right;font-family:var(--mf);font-size:12.5px;
+    font-variant-numeric:tabular-nums;color:#8E8A82;letter-spacing:-.01em}
+  .fw--v3 .r.hit .nm{color:#F3F0E9}
+  .fw--v3 .r.hit .t{color:#9A7B3C}
+  .fw--v3 .r.hit .v{color:var(--hot)}
+  .fw--v3 .r:hover{background:rgba(255,255,255,.045)}
+
+  /* ---------- V4 条形 ---------- */
+  .fw--v4 .fw-bd{padding:2px 0 0}
+  .fw--v4 .r{position:relative;display:flex;align-items:center;height:31px;
+    padding:0 11px 0 13px;cursor:pointer}
+  .fw--v4 .nm{flex:1;min-width:0;font-size:11.5px;color:#B6B0A6;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--v4 .v{width:46px;text-align:right;font-family:var(--mf);font-size:11.5px;
+    font-variant-numeric:tabular-nums;color:#5F8A75;letter-spacing:-.01em}
+  .fw--v4 .v.pos{color:#A9604B}
+  .fw--v4 .r.hit .v{color:var(--neg)}
+  .fw--v4 .bar{position:absolute;left:13px;right:11px;bottom:4px;height:2px;
+    border-radius:1px;background:rgba(255,255,255,.075)}
+  .fw--v4 .bar i{position:absolute;top:-2px;width:1px;height:6px;background:rgba(255,255,255,.20)}
+  .fw--v4 .bar s{position:absolute;top:0;height:2px;border-radius:1px;
+    background:rgba(216,160,62,.55);text-decoration:none}
+  .fw--v4 .bar u{position:absolute;top:-1.5px;width:3px;height:5px;background:#8A857C;
+    text-decoration:none}
+  .fw--v4 .r.hit .bar u{background:var(--hot)}
+  .fw--v4 .r:hover{background:rgba(255,255,255,.04)}
+
+  /* ---------- 单独的头部条 ---------- */
+  .head{
+    width:252px;height:38px;border-radius:10px;background:var(--card);
+    border:1px solid var(--line);display:flex;align-items:center;gap:7px;
+    padding:0 11px;box-shadow:0 16px 36px rgba(0,0,0,.5),
+    inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .head .n{font-family:var(--mf);font-size:15px;font-weight:600;letter-spacing:-.03em}
+  .head .of{font-size:10.5px;color:var(--faint)}
+  .head .tm{margin-left:auto;font-family:var(--mf);font-size:10px;color:var(--faint)}
+  .head--tall{height:58px;flex-direction:column;align-items:flex-start;
+    justify-content:center;gap:2px}
+  .dots{display:flex;gap:4px}
+  .dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.14)}
+  .dots i.on{background:var(--hot)}
+  .dots i.weak{background:rgba(216,160,62,.45)}
+
+  /* ---------- 弹层 ---------- */
+  .modal{
+    position:fixed;inset:0;display:none;place-items:center;z-index:20;
+    background:rgba(4,5,6,.7);
+  }
+  .modal.on{display:grid}
+  .modal .card{
+    width:356px;background:#171A1D;border:1px solid rgba(255,255,255,.10);
+    border-radius:12px;padding:20px 22px 16px;color:var(--ink);
+    box-shadow:0 40px 90px rgba(0,0,0,.7);
+  }
+  .modal h3{margin:0 0 14px;font-size:15px;font-weight:600;display:flex;align-items:center}
+  .modal h3 button{
+    margin-left:auto;background:none;border:0;color:var(--faint);
+    font:inherit;font-size:12px;cursor:pointer;padding:4px;
+  }
+  .modal .kv{display:flex;justify-content:space-between;padding:8px 0;
+    border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px}
+  .modal .kv span:first-child{color:var(--dim)}
+  .modal .kv b{font-family:var(--mf);font-weight:400}
+  .modal .note{padding:10px 0 4px;font-size:12px;color:var(--faint);line-height:1.7}
+  .modal .go{
+    margin-top:12px;display:block;width:100%;text-align:center;padding:10px;
+    border-radius:8px;background:rgba(255,255,255,.055);
+    border:1px solid rgba(255,255,255,.08);color:var(--ink);
+    font:inherit;font-size:12.5px;cursor:pointer;
+  }
+  .modal .go:hover{background:rgba(255,255,255,.09)}
+
+  /* ---------- 脚注 ---------- */
+  .foot{margin-top:96px;padding-top:22px;border-top:1px solid rgba(255,255,255,.06);
+    font-size:11.5px;line-height:1.8;color:#514D47;max-width:760px}
+  .foot code{font-family:var(--mf);font-size:11px;color:#6E6A62}
+
+  @media (max-width:1271px){
+    .row{grid-template-columns:repeat(2,252px)}
+  }
+  @media (max-width:900px){
+    body{padding:56px 24px 90px}
+    .row{gap:44px 40px}
+  }
+  @media (max-width:640px){
+    .row{grid-template-columns:252px}
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <header class="lede">
+    <h1>偏离度浮窗 · 墨黑仪表</h1>
+    <p>252px 宽，四种内容组织方式。都是同一份数据（<code>/api/all</code> 2026-12-02 14:32，触发 5 / 10），
+       只换「哪一条信息占主位」。点浮窗顶部可以收起，点任意一行看详情。</p>
+  </header>
+
+  <section class="grp">
+    <h2>四个版本</h2>
+    <p class="sub">V1 最省，V2 最全，V3 最直接，V4 最快。</p>
+    <div class="row">
+      <figure>
+        <div data-mount="v1"></div>
+        <figcaption><b>V1 清单</b>名称 + binding 值。<br>扫读最快，看不出另一口径。</figcaption>
+      </figure>
+      <figure>
+        <div data-mount="v2"></div>
+        <figcaption><b>V2 矩阵</b>60 / 200 两列。<br>能看出两个口径打架。</figcaption>
+      </figure>
+      <figure>
+        <div data-mount="v3"></div>
+        <figcaption><b>V3 距离</b>已破多少 / 还差多少。<br>不显示偏离度本身。</figcaption>
+      </figure>
+      <figure>
+        <div data-mount="v4"></div>
+        <figcaption><b>V4 条形</b>用位置代替数字。<br>不读字也能看出深浅。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>头部：38px 里能说多少</h2>
+    <p class="sub">收起后这就是浮窗的全部。它是唯一常驻的一行。</p>
+    <div class="row">
+      <figure>
+        <div class="head"><i class="led"></i><span class="n">5</span><span class="of">/10 触发</span><span class="tm">14:32</span></div>
+        <figcaption><b>H1 计数</b>最省字，不知道是哪几个、有多深。</figcaption>
+      </figure>
+      <figure>
+        <div class="head"><i class="led"></i><span style="font-size:12px">A股 4 · 港股 1</span><span class="tm">14:32</span></div>
+        <figcaption><b>H2 市场分布</b>知道跌在哪个市场，总数得心算。</figcaption>
+      </figure>
+      <figure>
+        <div class="head">
+          <span class="dots"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="tm">14:32</span>
+        </div>
+        <figcaption><b>H3 点阵</b>十个点对应十个指数，最有仪表感，但分不出是谁。</figcaption>
+      </figure>
+      <figure>
+        <div class="head"><i class="led"></i><span style="font-size:12px;color:var(--dim)">最深</span><span class="n" style="color:var(--hot)">−17.3</span><span class="tm">14:32</span></div>
+        <figcaption><b>H4 最深值</b>只回答「最难受的那个跌了多少」。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="grp">
+    <h2>状态</h2>
+    <p class="sub">数据不可信时宁可不报，但必须让你看见「这一份不可信」。</p>
+    <div class="row">
+      <figure>
+        <div class="head"><i class="led"></i><span class="n">5</span><span class="of">/10 触发</span><span class="tm">14:32</span></div>
+        <figcaption><b>live</b>20 分钟内抓到的实时值。</figcaption>
+      </figure>
+      <figure>
+        <div class="head">
+          <i class="led" style="background:#D8A03E;box-shadow:0 0 0 2px rgba(216,160,62,.14)"></i>
+          <span class="n" style="color:#C9C2B6">5</span><span class="of">/10 触发</span><span class="tm">09:10</span>
+        </div>
+        <figcaption><b>cached</b>上次成功抓取，数字可能过期。</figcaption>
+      </figure>
+      <figure>
+        <div class="head">
+          <i class="led" style="background:#6E6A62;box-shadow:none"></i>
+          <span class="n" style="color:#9A948A">5</span><span class="of">/10 触发</span><span class="tm">11-28</span>
+        </div>
+        <figcaption><b>snapshot</b>内置快照，跟随版本走。</figcaption>
+      </figure>
+      <figure>
+        <div class="head head--tall">
+          <span style="font-size:11.5px;color:#B6B0A6">10 个都在水位上方</span>
+          <span style="font-family:var(--mf);font-size:9.5px;color:#5C5851">14:32 · 最近 恒生指数 差 1.7</span>
+        </div>
+        <figcaption><b>空态</b>不展开、不出列表，只告诉你「没有事」和「最近的有多近」。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <div class="foot">
+    数据取自 <code>/api/all</code>，触发与否直接读 <code>flags[].triggered</code>，
+    不在客户端重算阈值。V1 里 5 条触发竖条有两条是半透明的 —— 那两条是
+    <code>fragile</code>（证据薄弱），底部写「2/5 证据扎实」。
+    这一版不显示胜率、不写「值得关注」：20 格水位里有 12 格样本外已翻负。
+  </div>
+
+</main>
+
+<div class="modal" id="modal">
+  <div class="card">
+    <h3><span id="mName">沪深300</span><button type="button" id="mClose">关闭</button></h3>
+    <div id="mBody"></div>
+    <button class="go" type="button">在浏览器打开详情</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* 数据：/api/all 2026-12-02 14:32 的真实返回。
+     hit 直接对应 flags[].triggered；ev 对应 prior.evidence。 */
+  var ROWS = [
+    { id: 'hs300',   name: '沪深300',     dev60: -3.37,  dev200: -11.5,  t60: -4,  t200: -8,   hit: '200',  ev: 'robust' },
+    { id: 'a500',    name: '中证A500',    dev60: -4.42,  dev200: -14.36, t60: -4,  t200: -10,  hit: 'both', ev: 'fragile' },
+    { id: 'csi500',  name: '中证500',     dev60: -5.32,  dev200: -17.29, t60: -7,  t200: -10,  hit: '200',  ev: 'fragile' },
+    { id: 'chinext', name: '创业板指',    dev60: -11.9,  dev200: -30.78, t60: -4,  t200: -12,  hit: 'both', ev: 'robust' },
+    { id: 'hstech',  name: '恒生科技',    dev60: -12.51, dev200: -26.03, t60: -8,  t200: -20,  hit: 'both', ev: 'fragile' },
+    { id: 'hsi',     name: '恒生指数',    dev60: -5.28,  dev200: -9.58,  t60: -7,  t200: -14,  hit: 'none', ev: 'fragile' },
+    { id: 'star50',  name: '科创50',      dev60: 0.05,   dev200: -11.1,  t60: -4,  t200: -16,  hit: 'none', ev: 'robust' },
+    { id: 'sp500',   name: '标普500',     dev60: -2.5,   dev200: 0.6,    t60: -7,  t200: -10,  hit: 'none', ev: 'robust' },
+    { id: 'nasdaq',  name: '纳斯达克100', dev60: -5.16,  dev200: -2.16,  t60: -10, t200: null, hit: 'none', ev: 'eraOnly' },
+    { id: 'n225',    name: '日经225',     dev60: -4.62,  dev200: -2.96,  t60: -10, t200: -18,  hit: 'none', ev: 'fragile' }
+  ];
+  var SWEEP = 20;
+
+  function mk(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function fmtDev(v) {
+    if (v == null) return '—';
+    return (v < 0 ? '−' : '+') + Math.abs(v).toFixed(1);
+  }
+  function fmtPct(v) {
+    if (v == null) return '—';
+    return (v < 0 ? '−' : '+') + Math.abs(v) + '%';
+  }
+  function toneOf(v) { return v < -0.05 ? 'neg' : (v > 0.05 ? 'pos' : ''); }
+  function hitOf(r) { return r.hit !== 'none'; }
+  function hit60(r) { return r.hit === '60' || r.hit === 'both'; }
+  function hit200(r) { return r.hit === '200' || r.hit === 'both'; }
+
+  /* binding：已触发的取相对阈值更深的那条均线，未触发的取离阈值更近的 */
+  function bindingOf(r) {
+    var c = [];
+    if (r.t60 != null) c.push({ ma: '60', v: r.dev60, t: r.t60 });
+    if (r.t200 != null) c.push({ ma: '200', v: r.dev200, t: r.t200 });
+    var hit = c.filter(function (x) { return x.v <= x.t; });
+    if (hit.length) {
+      hit.sort(function (a, b) { return (a.v / a.t) - (b.v / b.t); });
+      return hit[hit.length - 1];
+    }
+    c.sort(function (a, b) { return Math.abs(a.v - a.t) - Math.abs(b.v - b.t); });
+    return c[0];
+  }
+  var hits = ROWS.filter(hitOf).length;
+  var strong = ROWS.filter(function (r) { return hitOf(r) && r.ev !== 'fragile'; }).length;
+
+  function head() {
+    var hd = mk('div', 'fw-hd');
+    hd.setAttribute('data-toggle', '');
+    hd.appendChild(mk('i', 'led'));
+    hd.appendChild(mk('span', 'n', String(hits)));
+    hd.appendChild(mk('span', 'of', '/10 触发'));
+    hd.appendChild(mk('span', 'tm', '14:32'));
+    return hd;
+  }
+  function foot() {
+    var ft = mk('div', 'fw-ft');
+    ft.appendChild(mk('span', null, strong + '/' + hits + ' 证据扎实 · 非预测'));
+    ft.appendChild(mk('span', 'rt', 'live'));
+    return ft;
+  }
+
+  function v1() {
+    var fw = mk('div', 'fw fw--v1');
+    fw.appendChild(head());
+    var bd = mk('div', 'fw-bd');
+    ROWS.forEach(function (r) {
+      var b = bindingOf(r);
+      var row = mk('div', 'r' + (hitOf(r) ? ' hit' : '') + (r.ev === 'fragile' ? ' weak' : ''));
+      row.setAttribute('data-row', r.id);
+      row.appendChild(mk('span', 'nm', r.name));
+      row.appendChild(mk('span', 'ma', b.ma));
+      row.appendChild(mk('span', 'v ' + toneOf(b.v), fmtDev(b.v)));
+      bd.appendChild(row);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot());
+    return fw;
+  }
+
+  function v2() {
+    var fw = mk('div', 'fw fw--v2');
+    fw.appendChild(head());
+    var bd = mk('div', 'fw-bd');
+    var h2 = mk('div', 'hd2');
+    h2.appendChild(mk('span', 'nm', ''));
+    h2.appendChild(mk('span', 'c', '60d'));
+    h2.appendChild(mk('span', 'c', '200d'));
+    bd.appendChild(h2);
+    ROWS.forEach(function (r) {
+      var row = mk('div', 'r');
+      row.setAttribute('data-row', r.id);
+      row.appendChild(mk('span', 'nm', r.name));
+      row.appendChild(mk('span', 'c' + (hit60(r) ? ' on' : ''), fmtDev(r.dev60)));
+      if (r.t200 == null) row.appendChild(mk('span', 'c na', '—'));
+      else row.appendChild(mk('span', 'c' + (hit200(r) ? ' on' : ''), fmtDev(r.dev200)));
+      bd.appendChild(row);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot());
+    return fw;
+  }
+
+  function v3() {
+    var fw = mk('div', 'fw fw--v3');
+    fw.appendChild(head());
+    var bd = mk('div', 'fw-bd');
+    ROWS.forEach(function (r) {
+      var b = bindingOf(r);
+      var gap = b.v - b.t;
+      var row = mk('div', 'r' + (hitOf(r) ? ' hit' : ''));
+      row.setAttribute('data-row', r.id);
+      row.appendChild(mk('span', 'nm', r.name));
+      row.appendChild(mk('span', 't', hitOf(r) ? '已破' : '差'));
+      row.appendChild(mk('span', 'v', hitOf(r) ? fmtDev(gap) : Math.abs(gap).toFixed(1)));
+      bd.appendChild(row);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot());
+    return fw;
+  }
+
+  function v4() {
+    var fw = mk('div', 'fw fw--v4');
+    fw.appendChild(head());
+    var bd = mk('div', 'fw-bd');
+    ROWS.forEach(function (r) {
+      var b = bindingOf(r);
+      var row = mk('div', 'r' + (hitOf(r) ? ' hit' : ''));
+      row.setAttribute('data-row', r.id);
+      row.appendChild(mk('span', 'nm', r.name));
+      row.appendChild(mk('span', 'v ' + toneOf(b.v), fmtDev(b.v)));
+      var bar = mk('div', 'bar');
+      var tp = Math.min(100, Math.abs(b.t) / SWEEP * 100);
+      var vp = Math.min(100, Math.abs(b.v) / SWEEP * 100);
+      if (hitOf(r)) {
+        var seg = mk('s');
+        seg.style.left = Math.min(tp, vp).toFixed(1) + '%';
+        seg.style.width = Math.abs(vp - tp).toFixed(1) + '%';
+        bar.appendChild(seg);
+      }
+      var tick = mk('i');
+      tick.style.left = tp.toFixed(1) + '%';
+      bar.appendChild(tick);
+      var knob = mk('u');
+      knob.style.left = Math.max(0, vp - 1.3).toFixed(1) + '%';
+      bar.appendChild(knob);
+      row.appendChild(bar);
+      bd.appendChild(row);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot());
+    return fw;
+  }
+
+  var BUILD = { v1: v1, v2: v2, v3: v3, v4: v4 };
+
+  document.querySelectorAll('[data-mount]').forEach(function (box) {
+    box.appendChild(BUILD[box.getAttribute('data-mount')]());
+  });
+
+  /* 点顶部收起 / 展开 */
+  document.addEventListener('click', function (e) {
+    var tg = e.target.closest('[data-toggle]');
+    if (tg) { tg.parentNode.classList.toggle('closed'); return; }
+    var row = e.target.closest('[data-row]');
+    if (row) { openDetail(row.getAttribute('data-row')); }
+  });
+
+  /* 行详情 */
+  var modal = document.getElementById('modal');
+  function kv(k, v) {
+    var d = mk('div', 'kv');
+    d.appendChild(mk('span', null, k));
+    var b = mk('b', null, v);
+    d.appendChild(b);
+    return d;
+  }
+  function openDetail(id) {
+    var r = ROWS.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    var b = bindingOf(r);
+    var other = b.ma === '60'
+      ? (r.t200 != null
+          ? '200 日：' + fmtDev(r.dev200) + '，水位 ' + fmtPct(r.t200)
+          : '200 日：该口径无标定水位')
+      : '60 日：' + fmtDev(r.dev60) + '，水位 ' + fmtPct(r.t60);
+    document.getElementById('mName').textContent = r.name;
+    var body = document.getElementById('mBody');
+    while (body.firstChild) body.removeChild(body.firstChild);
+    body.appendChild(kv('binding 口径', b.ma + ' 日 · ' + fmtDev(b.v)));
+    body.appendChild(kv('水位', fmtPct(b.t)));
+    body.appendChild(kv('证据级别', r.ev));
+    var note = mk('div', 'note', other + '。'
+      + (hitOf(r) ? '当前已跌破水位。' : '当前未跌破水位。'));
+    body.appendChild(note);
+    modal.classList.add('on');
+  }
+  function closeDetail() { modal.classList.remove('on'); }
+  document.getElementById('mClose').addEventListener('click', closeDetail);
+  modal.addEventListener('click', function (e) {
+    if (e.target === modal) closeDetail();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDetail();
+  });
+})();
+</script>
+</body>
+</html>

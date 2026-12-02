@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>偏离度浮窗 · 白话版</title>
+<style>
+  :root{
+    --bg:#090A0C;
+    --card:#141719;
+    --line:rgba(255,255,255,.075);
+    --ink:#E9E5DD;
+    --dim:#9A948A;
+    --faint:#6E6A62;
+    --ghost:#4A4741;
+    --hot:#D8A03E;
+    --hot-dim:#9A7B3C;
+    --neg:#7FB39A;
+    --pos:#CF7A60;
+    --mf:Consolas,"SF Mono",ui-monospace,Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",
+      "Microsoft YaHei",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    background:var(--bg);color:var(--ink);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;padding:96px 48px 140px;
+  }
+  main{max-width:1380px;margin:0 auto}
+
+  .lede h1{font-size:25px;font-weight:600;letter-spacing:-.02em;margin:0 0 12px}
+  .lede p{margin:0;font-size:13px;color:var(--dim);line-height:1.8;max-width:780px}
+
+  .grp{margin-top:88px}
+  .grp h2{font-size:11px;font-weight:500;letter-spacing:.18em;color:#5C5851;
+    margin:0 0 8px;text-transform:uppercase}
+  .grp .sub{font-size:12.5px;color:#6E6A62;margin:0 0 34px;line-height:1.75;max-width:700px}
+  .row{display:grid;grid-template-columns:repeat(4,252px);gap:58px 56px;
+    align-items:stretch;justify-content:center}
+  figure{margin:0;width:252px;display:flex;flex-direction:column}
+  figcaption{margin-top:auto;padding-top:18px;font-size:11.5px;line-height:1.7;color:#6E6A62}
+  figcaption b{display:block;color:#B6B0A6;font-size:12px;font-weight:500;margin-bottom:3px}
+
+  /* ---------- 浮窗 ---------- */
+  .fw{
+    width:252px;border-radius:10px;background:var(--card);
+    border:1px solid var(--line);overflow:hidden;position:relative;
+    font-family:var(--sans);user-select:none;
+    box-shadow:0 24px 56px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .fw-hd{display:flex;align-items:center;gap:8px;height:38px;padding:0 11px;
+    border-bottom:1px solid var(--line);cursor:pointer}
+  .fw-hd .n{font-size:14px;font-weight:600;letter-spacing:-.01em}
+  .fw-hd .of{font-size:12px;color:#C9C4BA}
+  .fw-hd .tm{margin-left:auto;font-family:var(--mf);font-size:10px;color:var(--faint)}
+  .fw-ft{display:flex;align-items:center;padding:7px 11px 8px;font-size:9px;
+    color:var(--ghost);border-top:1px solid var(--line);letter-spacing:.03em}
+  .fw-ft .rt{margin-left:auto;color:var(--faint)}
+  .led{width:5px;height:5px;border-radius:50%;flex:0 0 auto;background:#5FA57F;
+    box-shadow:0 0 0 2px rgba(95,165,127,.14)}
+  .fw.closed .fw-bd,.fw.closed .fw-ft{display:none}
+  .fw.closed .fw-hd{border-bottom:0}
+
+  /* ---------- N1 结论 ---------- */
+  .fw--n1 .fw-bd{padding:3px 0 6px}
+  .fw--n1 .r{position:relative;display:flex;align-items:center;height:26px;
+    padding:0 11px 0 13px;gap:8px;cursor:pointer}
+  .fw--n1 .nm{flex:1;min-width:0;font-size:12px;color:#8E8A82;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--n1 .s{font-size:11px;color:#5C5851;letter-spacing:.02em}
+  .fw--n1 .r.low .nm{color:#F3F0E9}
+  .fw--n1 .r.low .s{color:var(--hot)}
+  .fw--n1 .r.near .nm{color:#C9C4BA}
+  .fw--n1 .r.near .s{color:var(--hot-dim)}
+  .fw--n1 .r:hover{background:rgba(255,255,255,.045)}
+
+  /* ---------- N2 幅度 ---------- */
+  .fw--n2 .fw-bd{padding:3px 0 6px}
+  .fw--n2 .r{position:relative;display:flex;align-items:center;height:26px;
+    padding:0 11px 0 13px;gap:0;cursor:pointer}
+  .fw--n2 .nm{flex:1;min-width:0;font-size:12px;color:#8E8A82;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--n2 .base{font-size:10px;color:#5C5851;width:32px;text-align:right;
+    margin-right:8px;letter-spacing:.04em}
+  .fw--n2 .p{width:54px;text-align:right;font-size:12px;color:#8E8A82;
+    font-variant-numeric:tabular-nums;letter-spacing:.01em}
+  .fw--n2 .r.low .nm{color:#F3F0E9}
+  .fw--n2 .r.low .p{color:var(--hot);font-weight:500}
+  .fw--n2 .r.low .base{color:#6E5A32}
+  .fw--n2 .r.near .nm{color:#C9C4BA}
+  .fw--n2 .r.near .p{color:var(--hot-dim)}
+  .fw--n2 .r:hover{background:rgba(255,255,255,.045)}
+
+  /* ---------- N3 条形 ---------- */
+  .fw--n3 .fw-bd{padding:2px 0 0}
+  .fw--n3 .r{position:relative;display:flex;align-items:center;height:31px;
+    padding:0 11px 0 13px;cursor:pointer}
+  .fw--n3 .nm{flex:1;min-width:0;font-size:11.5px;color:#8E8A82;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--n3 .p{width:44px;text-align:right;font-family:var(--mf);font-size:11.5px;
+    color:#6E6A62;font-variant-numeric:tabular-nums}
+  .fw--n3 .r.low .nm{color:#F3F0E9}
+  .fw--n3 .r.low .p{color:var(--hot)}
+  .fw--n3 .bar{position:absolute;left:13px;right:62px;bottom:5px;height:3px;
+    border-radius:2px;background:rgba(255,255,255,.055);overflow:hidden}
+  .fw--n3 .bar i{position:absolute;left:0;top:0;height:3px;border-radius:2px;
+    background:#4E4B45}
+  .fw--n3 .r.low .bar i{background:var(--hot)}
+  .fw--n3 .r.near .bar i{background:var(--hot-dim)}
+  .fw--n3 .r:hover{background:rgba(255,255,255,.04)}
+
+  /* ---------- N4 最狠的三个 ---------- */
+  .fw--n4 .fw-bd{padding:0 0 4px}
+  .fw--n4 .r{position:relative;display:flex;align-items:center;height:30px;
+    padding:0 11px 0 13px;cursor:pointer}
+  .fw--n4 .nm{flex:1;min-width:0;font-size:12.5px;color:#F3F0E9;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .fw--n4 .base{font-size:10px;color:#5C5851;margin-right:8px;letter-spacing:.04em}
+  .fw--n4 .p{font-size:12.5px;color:var(--hot);font-weight:500;
+    font-variant-numeric:tabular-nums}
+  .fw--n4 .r:hover{background:rgba(255,255,255,.045)}
+  .fw--n4 .more{padding:8px 13px 6px;font-size:11px;color:#6E6A62;
+    border-top:1px solid rgba(255,255,255,.055);margin-top:2px}
+  .fw--n4 .more b{color:#9A948A;font-weight:400}
+
+  /* ---------- 对照表 ---------- */
+  .map{margin-top:100px;padding-top:24px;border-top:1px solid rgba(255,255,255,.06)}
+  .map h2{font-size:11px;font-weight:500;letter-spacing:.18em;color:#5C5851;
+    margin:0 0 18px;text-transform:uppercase}
+  .map table{border-collapse:collapse;font-size:12.5px;max-width:760px}
+  .map th,.map td{text-align:left;padding:9px 18px 9px 0;
+    border-bottom:1px solid rgba(255,255,255,.05);vertical-align:top}
+  .map th{font-size:10px;letter-spacing:.1em;color:#4E4B45;font-weight:500}
+  .map td:first-child{color:#6E6A62;font-family:var(--mf);font-size:11.5px;white-space:nowrap}
+  .map td:last-child{color:#C9C4BA}
+  .map .warn{color:#A8843E}
+
+  .modal{position:fixed;inset:0;display:none;place-items:center;z-index:20;
+    background:rgba(4,5,6,.7)}
+  .modal.on{display:grid}
+  .modal .card{width:356px;background:#171A1D;border:1px solid rgba(255,255,255,.10);
+    border-radius:12px;padding:20px 22px 16px;color:var(--ink);
+    box-shadow:0 40px 90px rgba(0,0,0,.7)}
+  .modal h3{margin:0 0 14px;font-size:15px;font-weight:600;display:flex;align-items:center}
+  .modal h3 button{margin-left:auto;background:none;border:0;color:var(--faint);
+    font:inherit;font-size:12px;cursor:pointer;padding:4px}
+  .modal .kv{display:flex;justify-content:space-between;padding:8px 0;
+    border-bottom:1px solid rgba(255,255,255,.06);font-size:12.5px}
+  .modal .kv span:first-child{color:var(--dim)}
+  .modal .kv b{font-family:var(--mf);font-weight:400}
+  .modal .note{padding:10px 0 4px;font-size:12px;color:var(--faint);line-height:1.7}
+  .modal .go{margin-top:12px;display:block;width:100%;text-align:center;padding:10px;
+    border-radius:8px;background:rgba(255,255,255,.055);
+    border:1px solid rgba(255,255,255,.08);color:var(--ink);
+    font:inherit;font-size:12.5px;cursor:pointer}
+  .modal .go:hover{background:rgba(255,255,255,.09)}
+
+  @media (max-width:1271px){ .row{grid-template-columns:repeat(2,252px)} }
+  @media (max-width:900px){ body{padding:56px 24px 90px} .row{gap:44px 40px} }
+  @media (max-width:640px){ .row{grid-template-columns:252px} }
+</style>
+</head>
+<body>
+<main>
+
+  <header class="lede">
+    <h1>偏离度浮窗 · 白话版</h1>
+    <p>不出现「偏离度」「均线」「水位」「binding」。数字统一说成「比均价低多少」，
+       60 日 / 200 日翻译成「三月 / 一年」。点浮窗顶部收起，点任意一行看原始数据。</p>
+  </header>
+
+  <section class="grp">
+    <h2>四个版本</h2>
+    <p class="sub">从「只说结论」到「只说最狠的」，四种给普通人看的方式。</p>
+    <div class="row">
+      <figure>
+        <div data-mount="n1"></div>
+        <figcaption><b>N1 只说结论</b>没有数字，只有「跌到低位 / 正常」。<br>最适合扫一眼就走。</figcaption>
+      </figure>
+      <figure>
+        <div data-mount="n2"></div>
+        <figcaption><b>N2 结论 + 幅度</b>低 11%，并标明对照三月还是一年均价。</figcaption>
+      </figure>
+      <figure>
+        <div data-mount="n3"></div>
+        <figcaption><b>N3 条形</b>条越长跌得越多。<br>不用读数字也能分出深浅。</figcaption>
+      </figure>
+      <figure>
+        <div data-mount="n4"></div>
+        <figcaption><b>N4 只报最狠的</b>三个 + 一行汇总。<br>最轻，永远不超过 4 行。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="map">
+    <h2>这些词被换掉了</h2>
+    <table>
+      <tr><th>原来</th><th>现在</th></tr>
+      <tr><td>60 日均线</td><td>三月均价</td></tr>
+      <tr><td>200 日均线</td><td>一年均价</td></tr>
+      <tr><td>偏离度 −11.5</td><td>比一年均价低 11%</td></tr>
+      <tr><td>偏离度 −17.3</td><td class="warn">低 15.9%，不是 17.3%</td></tr>
+      <tr><td>跌破水位</td><td>跌到低位</td></tr>
+      <tr><td>距水位 1.7pp</td><td>快到低位</td></tr>
+      <tr><td>binding 口径</td><td>不显示，自动取触发了的那条</td></tr>
+      <tr><td>robust / fragile</td><td>只在点开的详情里出现</td></tr>
+    </table>
+    <p class="sub" style="margin:22px 0 0;max-width:760px">
+      偏离度是 100 × ln(收盘 ÷ 均价)，指数级换算，不是百分比差。
+      直接把它当百分比读会把幅度说大：−17.3 实际是低 15.9%，−11.5 是低 10.9%。
+    </p>
+  </section>
+
+</main>
+
+<div class="modal" id="modal">
+  <div class="card">
+    <h3><span id="mName">沪深300</span><button type="button" id="mClose">关闭</button></h3>
+    <div id="mBody"></div>
+    <button class="go" type="button">在浏览器打开详情</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var ROWS = [
+    { id: 'hs300',   name: '沪深300',     dev60: -3.37,  dev200: -11.5,  t60: -4,  t200: -8,   hit: '200',  ev: 'robust' },
+    { id: 'a500',    name: '中证A500',    dev60: -4.42,  dev200: -14.36, t60: -4,  t200: -10,  hit: 'both', ev: 'fragile' },
+    { id: 'csi500',  name: '中证500',     dev60: -5.32,  dev200: -17.29, t60: -7,  t200: -10,  hit: '200',  ev: 'fragile' },
+    { id: 'chinext', name: '创业板指',    dev60: -11.9,  dev200: -30.78, t60: -4,  t200: -12,  hit: 'both', ev: 'robust' },
+    { id: 'hstech',  name: '恒生科技',    dev60: -12.51, dev200: -26.03, t60: -8,  t200: -20,  hit: 'both', ev: 'fragile' },
+    { id: 'hsi',     name: '恒生指数',    dev60: -5.28,  dev200: -9.58,  t60: -7,  t200: -14,  hit: 'none', ev: 'fragile' },
+    { id: 'star50',  name: '科创50',      dev60: 0.05,   dev200: -11.1,  t60: -4,  t200: -16,  hit: 'none', ev: 'robust' },
+    { id: 'sp500',   name: '标普500',     dev60: -2.5,   dev200: 0.6,    t60: -7,  t200: -10,  hit: 'none', ev: 'robust' },
+    { id: 'nasdaq',  name: '纳斯达克100', dev60: -5.16,  dev200: -2.16,  t60: -10, t200: null, hit: 'none', ev: 'eraOnly' },
+    { id: 'n225',    name: '日经225',     dev60: -4.62,  dev200: -2.96,  t60: -10, t200: -18,  hit: 'none', ev: 'fragile' }
+  ];
+
+  function mk(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function hitOf(r) { return r.hit !== 'none'; }
+
+  /* binding：已触发的取相对阈值更深的那条，未触发的取离阈值更近的 */
+  function bindingOf(r) {
+    var c = [];
+    if (r.t60 != null) c.push({ ma: '60', v: r.dev60, t: r.t60 });
+    if (r.t200 != null) c.push({ ma: '200', v: r.dev200, t: r.t200 });
+    var hit = c.filter(function (x) { return x.v <= x.t; });
+    if (hit.length) {
+      hit.sort(function (a, b) { return (a.v / a.t) - (b.v / b.t); });
+      return hit[hit.length - 1];
+    }
+    c.sort(function (a, b) { return Math.abs(a.v - a.t) - Math.abs(b.v - b.t); });
+    return c[0];
+  }
+
+  /* 偏离度 → 价格差：dev = 100·ln(close/ma)，所以 close/ma − 1 = e^(dev/100) − 1 */
+  function pctOf(dev) { return (Math.exp(dev / 100) - 1) * 100; }
+  function pctText(p) {
+    if (Math.abs(p) < 0.5) return '≈0%';
+    return (p < 0 ? '低 ' : '高 ') + Math.abs(p).toFixed(0) + '%';
+  }
+  function baseText(r) { return bindingOf(r).ma === '200' ? '一年' : '三月'; }
+  function tierOf(r) {
+    if (hitOf(r)) return 'low';
+    var b = bindingOf(r);
+    return Math.abs(b.v - b.t) <= 2 ? 'near' : 'normal';
+  }
+  var TIER = { low: '跌到低位', near: '快到低位', normal: '正常' };
+  var lowCount = ROWS.filter(hitOf).length;
+
+  function head(text) {
+    var hd = mk('div', 'fw-hd');
+    hd.setAttribute('data-toggle', '');
+    hd.appendChild(mk('i', 'led'));
+    hd.appendChild(mk('span', 'of', text));
+    hd.appendChild(mk('span', 'tm', '14:32'));
+    return hd;
+  }
+  function foot(text) {
+    var ft = mk('div', 'fw-ft');
+    ft.appendChild(mk('span', null, text));
+    ft.appendChild(mk('span', 'rt', '仅供参考'));
+    return ft;
+  }
+  function row(cls, id) {
+    var r = mk('div', 'r' + (cls ? ' ' + cls : ''));
+    r.setAttribute('data-row', id);
+    return r;
+  }
+
+  /* N1 只说结论 */
+  function n1() {
+    var fw = mk('div', 'fw fw--n1');
+    fw.appendChild(head(lowCount + ' 个跌到低位'));
+    var bd = mk('div', 'fw-bd');
+    ROWS.forEach(function (x) {
+      var t = tierOf(x);
+      var r = row(t, x.id);
+      r.appendChild(mk('span', 'nm', x.name));
+      r.appendChild(mk('span', 's', TIER[t]));
+      bd.appendChild(r);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot('低位 = 历史上便宜的位置'));
+    return fw;
+  }
+
+  /* N2 结论 + 幅度 */
+  function n2() {
+    var fw = mk('div', 'fw fw--n2');
+    fw.appendChild(head(lowCount + ' 个跌到低位'));
+    var bd = mk('div', 'fw-bd');
+    ROWS.forEach(function (x) {
+      var b = bindingOf(x);
+      var r = row(tierOf(x), x.id);
+      r.appendChild(mk('span', 'nm', x.name));
+      r.appendChild(mk('span', 'base', baseText(x)));
+      r.appendChild(mk('span', 'p', pctText(pctOf(b.v))));
+      bd.appendChild(r);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot('对照三月 / 一年均价'));
+    return fw;
+  }
+
+  /* N3 条形 */
+  function n3() {
+    var fw = mk('div', 'fw fw--n3');
+    fw.appendChild(head(lowCount + ' 个跌到低位'));
+    var bd = mk('div', 'fw-bd');
+    ROWS.forEach(function (x) {
+      var b = bindingOf(x);
+      var p = Math.abs(pctOf(b.v));
+      var r = row(tierOf(x), x.id);
+      r.appendChild(mk('span', 'nm', x.name));
+      r.appendChild(mk('span', 'p', Math.abs(p) < 0.5 ? '0%' : p.toFixed(0) + '%'));
+      var bar = mk('div', 'bar');
+      var fill = mk('i');
+      fill.style.width = Math.min(100, p / 20 * 100).toFixed(1) + '%';
+      bar.appendChild(fill);
+      r.appendChild(bar);
+      bd.appendChild(r);
+    });
+    fw.appendChild(bd);
+    fw.appendChild(foot('条越长，比均价低得越多'));
+    return fw;
+  }
+
+  /* N4 只报最狠的 */
+  function n4() {
+    var fw = mk('div', 'fw fw--n4');
+    fw.appendChild(head('跌得最狠的 3 个'));
+    var bd = mk('div', 'fw-bd');
+    var sorted = ROWS.filter(hitOf).slice().sort(function (a, b) {
+      return Math.abs(pctOf(bindingOf(b).v)) - Math.abs(pctOf(bindingOf(a).v));
+    });
+    sorted.slice(0, 3).forEach(function (x) {
+      var b = bindingOf(x);
+      var r = row('', x.id);
+      r.appendChild(mk('span', 'nm', x.name));
+      r.appendChild(mk('span', 'base', baseText(x)));
+      r.appendChild(mk('span', 'p', pctText(pctOf(b.v))));
+      bd.appendChild(r);
+    });
+    var more = mk('div', 'more');
+    more.appendChild(mk('span', null, '另外 '));
+    var b = mk('b', null, String(Math.max(0, lowCount - 3)));
+    more.appendChild(b);
+    more.appendChild(mk('span', null, ' 个也跌到低位'));
+    bd.appendChild(more);
+    fw.appendChild(bd);
+    fw.appendChild(foot('共 ' + lowCount + ' 个跌到低位'));
+    return fw;
+  }
+
+  var BUILD = { n1: n1, n2: n2, n3: n3, n4: n4 };
+  document.querySelectorAll('[data-mount]').forEach(function (box) {
+    box.appendChild(BUILD[box.getAttribute('data-mount')]());
+  });
+
+  document.addEventListener('click', function (e) {
+    var tg = e.target.closest('[data-toggle]');
+    if (tg) { tg.parentNode.classList.toggle('closed'); return; }
+    var r = e.target.closest('[data-row]');
+    if (r) { openDetail(r.getAttribute('data-row')); }
+  });
+
+  var modal = document.getElementById('modal');
+  function kv(k, v) {
+    var d = mk('div', 'kv');
+    d.appendChild(mk('span', null, k));
+    d.appendChild(mk('b', null, v));
+    return d;
+  }
+  function openDetail(id) {
+    var r = ROWS.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    var b = bindingOf(r);
+    document.getElementById('mName').textContent = r.name;
+    var body = document.getElementById('mBody');
+    while (body.firstChild) body.removeChild(body.firstChild);
+    body.appendChild(kv('现在比均价', pctText(pctOf(b.v)) + '（' + baseText(r) + '）'));
+    body.appendChild(kv('状态', TIER[tierOf(r)]));
+    body.appendChild(kv('60 日 / 200 日',
+      (Math.exp(r.dev60 / 100) - 1) * 100 > 0
+        ? '+' + ((Math.exp(r.dev60 / 100) - 1) * 100).toFixed(1) + '% / '
+          + ((Math.exp(r.dev200 / 100) - 1) * 100).toFixed(1) + '%'
+        : ((Math.exp(r.dev60 / 100) - 1) * 100).toFixed(1) + '% / '
+          + ((Math.exp(r.dev200 / 100) - 1) * 100).toFixed(1) + '%'));
+    var note = mk('div', 'note',
+      b.ma === '200' ? '这条按一年均价算。' : '这条按三月均价算。');
+    body.appendChild(note);
+    modal.classList.add('on');
+  }
+  function closeDetail() { modal.classList.remove('on'); }
+  document.getElementById('mClose').addEventListener('click', closeDetail);
+  modal.addEventListener('click', function (e) { if (e.target === modal) closeDetail(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDetail();
+  });
+})();
+</script>
+</body>
+</html>

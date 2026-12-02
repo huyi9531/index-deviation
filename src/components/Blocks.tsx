@@ -109,7 +109,10 @@ export function SummaryStrip({
   const move = bind?.move ?? null
   const world = baseline.find((b) => b.days === 20)?.winRate ?? Number.NaN
   const noLevel = bind === null
-  const inLevel = bind !== null && bind.move === 0
+  // 触发与否**只认 status.waterTriggered**（与 /api 的 actionable 同源），
+  // 不看 bind.move === 0 —— 后者只反映下跌侧，上涨侧触发时它不是 0，
+  // 详情页就会对一个已触发的指数写「还需跌 x%」（2026-12 纳指就是这样）。
+  const inLevel = status.waterTriggered
   // 证据级别取 binding 那一侧 —— 与总览的触发标记、排序同源（都走 bindingLevel）
   const grade: EvidenceGrade = bind === null ? 'none' : evidenceOf(meta.indexId, bind.side)
   const triggerLabel = TRIGGER_LABEL[grade]
@@ -121,11 +124,14 @@ export function SummaryStrip({
     ? `当前 95% 置信区间 ${fmtExcess(analog.excessCi20[0])} ~ ${fmtExcess(analog.excessCi20[1])}。`
     : ''
 
-  const moveText = noLevel
-    ? '无水位'
-    : inLevel
-      ? '已进入'
-      : `还需跌 ${Math.abs(move ?? 0).toFixed(1)}%`
+  const moveText =
+    status.triggeredSide === 'up'
+      ? '已进入（偏高）'
+      : status.triggeredSide === 'down'
+        ? '已进入'
+        : noLevel
+          ? '无水位'
+          : `还需跌 ${Math.abs(move ?? 0).toFixed(1)}%`
 
   // 数字保持中性色：红色的话语权只属于信号横幅（警示色常态化 = 没有警示）
 

@@ -333,6 +333,7 @@ export function buildOverviewRow(
     to60: status.toThreshold60 === null ? null : round2(status.toThreshold60),
     to200: status.toThreshold200 === null ? null : round2(status.toThreshold200),
     waterTriggered: status.waterTriggered,
+    triggeredSide: status.triggeredSide,
     signal: status.signal,
     spark: sparkFor(s, 'dev200', 260, 96),
     source: meta.source,

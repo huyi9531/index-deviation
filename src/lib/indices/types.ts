@@ -274,10 +274,12 @@ export interface CurrentStatus {
   toThreshold60: number | null
   toThreshold200: number | null
   /**
-   * 是否跌破该指数任一标定水位（唯一判定，见 stats.ts 的 waterTriggered）。
+   * 是否触达该指数任一标定水位（两侧都算，唯一判定见 stats.ts 的 waterTriggered）。
    * 与 signal.tone 无关：tone 只看分位，不含统计优势。
    */
   waterTriggered: boolean
+  /** 触发的是哪一侧：down = 跌到低位，up = 涨到高位，null = 未触发 */
+  triggeredSide: 'down' | 'up' | null
   signal: SignalLevel
   /** 当前 200 日偏离度在过去 N 日的排名（越低越少见） */
   rankText60: string
@@ -504,10 +506,19 @@ export interface OverviewRow {
   to60: number | null
   to200: number | null
   /**
-   * 是否跌破任一标定水位。与 /api 的 `actionable` 同义、同源（stats.ts 的
-   * waterTriggered），总览页「触发关注」计数用它 —— 不再用 signal.tone 判定。
+   * 是否触达任一标定水位（**两侧都算**）。与 /api 的 `actionable` 同义、同源
+   * （stats.ts 的 waterTriggered），总览页「触发关注」计数用它 —— 不再用 signal.tone 判定。
    */
   waterTriggered: boolean
+  /**
+   * 触发的是哪一侧：down = 跌到低位，up = 涨到高位，null = 未触发。
+   *
+   * 为什么需要单独一个字段：`to60` / `to200` 只表达「到下跌侧水位还需跌多少」，
+   * 上涨侧触发时它们不是 0。详情页若只看 `bindingLevel(to60, to200)`，就会对
+   * 一个已触发的指数显示「还需跌 x%」——2026-12 纳斯达克100 上涨侧触发时就踩过。
+   * 两侧同时触发（极端情况）优先报 down：下跌侧的实测证据一直更强。
+   */
+  triggeredSide: 'down' | 'up' | null
   signal: SignalLevel
   /** 近一年 200 日偏离度（抽样，画迷你线用） */
   spark: number[]

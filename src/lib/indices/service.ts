@@ -72,7 +72,7 @@ interface Bundle {
 //      做并集 —— 结构没变但**算出来的值变了**（实测 sp500 缺 20260922 时 MA60 错位、
 //      dev60 差 0.075pp）。缓存 key 不含 base 的内容，不递增的话热 isolate 里
 //      被钉住的旧序列会继续被返回（本地 dev 冷启动看不出来，线上复核才暴露）。
-const CACHE_VERSION = 15
+const CACHE_VERSION = 17
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 
@@ -231,6 +231,26 @@ export async function alertState(indexId: string) {
       value: round(dev200),
       threshold: action.dev200,
       triggered: action.dev200 !== null && dev200 <= action.dev200,
+    },
+    {
+      key: 'up60',
+      label:
+        action.up60 === null
+          ? '60 日偏离度（上涨侧无标定水位）'
+          : `60 日偏离度 ≥ ${action.up60}%`,
+      value: round(dev60),
+      threshold: action.up60,
+      triggered: action.up60 !== null && dev60 >= action.up60,
+    },
+    {
+      key: 'up200',
+      label:
+        action.up200 === null
+          ? '200 日偏离度（上涨侧无标定水位）'
+          : `200 日偏离度 ≥ ${action.up200}%`,
+      value: round(dev200),
+      threshold: action.up200,
+      triggered: action.up200 !== null && dev200 >= action.up200,
     },
   ]
 

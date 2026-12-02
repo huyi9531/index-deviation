@@ -85,6 +85,18 @@ export type ProviderId = 'yahoo' | 'eastmoney' | 'tencent' | 'sina' | 'csindex' 
 export interface ActionLevels {
   dev60: number | null
   dev200: number | null
+  /**
+   * 上涨侧水位：涨到该值算「偏高」。null = 该口径没有标定。
+   *
+   * 和 dev60/dev200 **完全对称**，判据翻一个方向：下跌侧要「之后表现好」（超额 ≥ +3pp），
+   * 上涨侧要「之后表现差」（超额 ≤ −3pp）。标定命令：`node .smoke/calibrate.mjs --side=up`。
+   *
+   * 10 个指数里只标出 10 格（对比下跌侧 19 格）。A 股宽基（沪深300 / 中证A500 /
+   * 中证500）与日经 225 全部为 null —— 它们全样本上「涨了还涨」，是动量而不是回归，
+   * 标「偏高」没有依据。这不是漏标。
+   */
+  up60: number | null
+  up200: number | null
 }
 
 /**
@@ -104,17 +116,20 @@ export type EvidenceGrade = 'robust' | 'eraOnly' | 'fragile' | 'none'
  * 都只关心「有没有水位、有没有跌破」，把分级混进去会连锁改动判定层。
  * 分级是**展示层**的事：它只决定标签怎么写，不决定触不触发。
  */
-export const EVIDENCE: Record<IndexId, { dev60: EvidenceGrade; dev200: EvidenceGrade }> = {
-  sp500: { dev60: 'fragile', dev200: 'fragile' },
-  nasdaq: { dev60: 'eraOnly', dev200: 'none' },
-  hs300: { dev60: 'eraOnly', dev200: 'robust' },
-  a500: { dev60: 'eraOnly', dev200: 'fragile' },
-  csi500: { dev60: 'fragile', dev200: 'fragile' },
-  chinext: { dev60: 'robust', dev200: 'robust' },
-  star50: { dev60: 'robust', dev200: 'fragile' },
-  hsi: { dev60: 'fragile', dev200: 'fragile' },
-  hstech: { dev60: 'fragile', dev200: 'fragile' },
-  n225: { dev60: 'fragile', dev200: 'fragile' },
+export const EVIDENCE: Record<
+  IndexId,
+  { dev60: EvidenceGrade; dev200: EvidenceGrade; up60: EvidenceGrade; up200: EvidenceGrade }
+> = {
+  sp500: { dev60: 'fragile', dev200: 'fragile', up60: 'none', up200: 'fragile' },
+  nasdaq: { dev60: 'eraOnly', dev200: 'none', up60: 'robust', up200: 'fragile' },
+  hs300: { dev60: 'eraOnly', dev200: 'robust', up60: 'none', up200: 'none' },
+  a500: { dev60: 'eraOnly', dev200: 'fragile', up60: 'none', up200: 'none' },
+  csi500: { dev60: 'fragile', dev200: 'fragile', up60: 'none', up200: 'none' },
+  chinext: { dev60: 'robust', dev200: 'robust', up60: 'robust', up200: 'none' },
+  star50: { dev60: 'robust', dev200: 'fragile', up60: 'robust', up200: 'fragile' },
+  hsi: { dev60: 'fragile', dev200: 'fragile', up60: 'fragile', up200: 'fragile' },
+  hstech: { dev60: 'fragile', dev200: 'fragile', up60: 'robust', up200: 'fragile' },
+  n225: { dev60: 'fragile', dev200: 'fragile', up60: 'none', up200: 'none' },
 }
 
 /**
@@ -263,7 +278,7 @@ export const INDICES: readonly IndexDef[] = [
     currency: 'USD',
     liveSince: 0,
     chartUrl: 'https://finance.baidu.com/index/us-SPX',
-    action: { dev60: -7, dev200: -10 },
+    action: { dev60: -7, dev200: -10, up60: null, up200: 16 },
   },
   {
     id: 'nasdaq',
@@ -280,7 +295,7 @@ export const INDICES: readonly IndexDef[] = [
     // dev60 -10% 是 eraOnly：全样本 10 档全负（十个指数里唯一 20 格全负的），
     // 但 2010 年后窗口里成立 —— 只在当下这个市场阶段有效，UI 会标「仅当前时代」。
     // dev200 仍为 null（全站唯一一格 none）：全样本与当前时代窗口都为负，如实空着，不硬凑。
-    action: { dev60: -10, dev200: null },
+    action: { dev60: -10, dev200: null, up60: 4, up200: 20 },
   },
   {
     id: 'hs300',
@@ -296,7 +311,7 @@ export const INDICES: readonly IndexDef[] = [
     // dev60 -4%（eraOnly）：全样本 10 档全负，但 2019 年后窗口里成立。
     // dev200 -8%（robust）：全样本与前后两半段都成立 —— 20 格里 4 格 robust 之一。
     // 旧值是 -12%，重标后按「最浅达标档」收到 -8%。
-    action: { dev60: -4, dev200: -8 },
+    action: { dev60: -4, dev200: -8, up60: null, up200: null },
   },
   {
     id: 'a500',
@@ -311,7 +326,7 @@ export const INDICES: readonly IndexDef[] = [
     chartUrl: 'https://finance.baidu.com/index/ab-000510',
     // 同沪深300：dev60 -4%（eraOnly，2019 年后窗口成立）。
     // dev200 -10%（fragile）：全样本成立但样本外已翻负；旧值 -12%，重标后收到 -10%。
-    action: { dev60: -4, dev200: -10 },
+    action: { dev60: -4, dev200: -10, up60: null, up200: null },
   },
   {
     id: 'csi500',
@@ -328,7 +343,7 @@ export const INDICES: readonly IndexDef[] = [
     // 「越深越有效」的产物，重标后按最浅达标档收到 -10%。
     // dev60 于 2026-09-24 快照刷新后从 -8% 收到 -7%：规则在新样本上算出的最浅达标档变了
     // （隔离实验证实这不是换源/修数据造成的，纯样本滚动）；证据等级不变，仍是 fragile。
-    action: { dev60: -7, dev200: -10 },
+    action: { dev60: -7, dev200: -10, up60: null, up200: null },
   },
   {
     id: 'chinext',
@@ -343,7 +358,7 @@ export const INDICES: readonly IndexDef[] = [
     chartUrl: 'https://finance.baidu.com/index/ab-399006',
     // 两个口径都是 robust（全样本与前后两半段都成立）—— 20 格里 4 格 robust 它占了两格。
     // dev60 旧值 -8% 偏深，重标后收到 -4%。
-    action: { dev60: -4, dev200: -12 },
+    action: { dev60: -4, dev200: -12, up60: 4, up200: null },
   },
   {
     id: 'star50',
@@ -359,7 +374,7 @@ export const INDICES: readonly IndexDef[] = [
     // 晚于发布日 —— 回溯段进不了统计，所以页面不会（也不该）标回溯。
     liveSince: 20200723,
     chartUrl: 'https://finance.baidu.com/index/ab-000688',
-    action: { dev60: -4, dev200: -16 },
+    action: { dev60: -4, dev200: -16, up60: 4, up200: 25 },
   },
   // ── 港股（2026-09 新增）──────────────────────────────────────────────
   {
@@ -375,7 +390,7 @@ export const INDICES: readonly IndexDef[] = [
     liveSince: 0,
     // 百度给港股的代码是它自己的一套（hk-HSI），与东财的 100.HSI 不同。
     chartUrl: 'https://finance.baidu.com/index/hk-HSI',
-    action: { dev60: -7, dev200: -14 },
+    action: { dev60: -7, dev200: -14, up60: 4, up200: 12 },
   },
   {
     id: 'hstech',
@@ -394,7 +409,7 @@ export const INDICES: readonly IndexDef[] = [
     liveSince: 20200727,
     // 百度用的代码是 HZ2083（不是 HSTECH），已用百度 suggest 接口核实。
     chartUrl: 'https://finance.baidu.com/index/hk-HZ2083',
-    action: { dev60: -8, dev200: -20 },
+    action: { dev60: -8, dev200: -20, up60: 6, up200: 30 },
   },
   // ── 日本（2026-09 新增）───────────────────────────────────────────────
   {
@@ -409,7 +424,7 @@ export const INDICES: readonly IndexDef[] = [
     // 数据源自 1965-01-05 起，晚于该指数公开发布（1950 年），所以没有回溯段。
     liveSince: 0,
     chartUrl: 'https://finance.baidu.com/index/jp-NK225',
-    action: { dev60: -10, dev200: -18 },
+    action: { dev60: -10, dev200: -18, up60: null, up200: null },
   },
 ] as const
 

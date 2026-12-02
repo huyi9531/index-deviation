@@ -78,8 +78,9 @@ const ERA_START = { us: 20100101, cn: 20190101, hk: 20180101, jp: 20130101 }
 
 const DEV60 = [-4, -5, -6, -7, -8, -9, -10, -12, -15, -18]
 const DEV200 = [-6, -8, -10, -12, -14, -16, -18, -20, -25, -30]
-
-const THRESHOLDS = { dev60: DEV60, dev200: DEV200 }
+/** 上涨侧候选档（正数，由浅到深）：--side=up 才用 */
+const UP60 = [4, 5, 6, 7, 8, 9, 10, 12, 15, 18]
+const UP200 = [6, 8, 10, 12, 14, 16, 18, 20, 25, 30]
 
 // ── CLI ────────────────────────────────────────────────────────────────
 
@@ -97,6 +98,14 @@ const RULE = {
   oos: flag('oos', 'excess'),
   z: 1.96,
 }
+/**
+ * --side=up：扫描**正阈值**，判据翻成「涨到这个位置之后表现差」。
+ * 默认 down；不加这个 flag 时行为与改动前逐字一致。
+ */
+const SIDE = argv.includes('--side=up') ? 'up' : 'down'
+const THRESHOLDS =
+  SIDE === 'up' ? { dev60: UP60, dev200: UP200 } : { dev60: DEV60, dev200: DEV200 }
+
 const MODE = argv.includes('--check')
   ? 'check'
   : argv.includes('--json')
@@ -106,6 +115,11 @@ const MODE = argv.includes('--check')
       : argv.includes('--scenarios')
         ? 'scenarios'
         : 'report'
+
+if (SIDE === 'up' && MODE === 'check') {
+  console.error('--check 只对拍下跌侧：registry 里还没有上涨侧水位。先跑 --side=up 看结果。')
+  process.exit(1)
+}
 
 // ── 统计原语（手抄自 src/lib/indices/stats.ts，改动同步两处）─────────────────
 
@@ -201,16 +215,28 @@ function baseline(s, from, to, h) {
  * 段数只用于两处：独立信号门槛，以及**置信区间的样本量**（同一段内观测高度相关，
  * 拿交易日当 n 会把区间压得假窄）。
  */
+/** 「超额达标」——方向感知：下跌侧要正向超额，上涨侧要负向超额 */
+function excessOk(v, bar) {
+  return SIDE === 'up' ? v <= -bar : v >= bar
+}
+/** 「方向对」——只要求符号，下跌侧为正、上涨侧为负 */
+function signOk(v) {
+  return SIDE === 'up' ? v < 0 : v > 0
+}
+
 function scan(s, key, from, to, threshold) {
   const dev = s[key]
   const h = RULE.horizon
+  const up = SIDE === 'up'
+  /** 落在触发区间内：下跌侧 ≤ 阈值，上涨侧 ≥ 阈值 */
+  const inside = (i) => (up ? dev[i] >= threshold : dev[i] <= threshold)
   let episodes = 0
   let episodesWithFwd = 0
   let days = 0
   let wins = 0
   for (let i = from; i < to; i++) {
-    if (dev[i] > threshold) continue
-    const isNew = !(i > from && dev[i - 1] <= threshold)
+    if (!inside(i)) continue
+    const isNew = !(i > from && inside(i - 1))
     if (isNew) episodes++
     const j = i + h
     if (j >= s.close.length) continue
@@ -228,11 +254,13 @@ function evaluate(s, key, from, to, threshold) {
   const excessPp =
     Number.isFinite(r.win) && Number.isFinite(base.win) ? (r.win - base.win) * 100 : NaN
   const ci = newcombeDiff(r.win, r.episodesWithFwd, base.win, base.nEff).map((x) => x * 100)
+  // 上涨侧看的是区间**上界**够不够低（下跌侧看下界够不够高）
+  const ciOk = SIDE === 'up' ? ci[1] <= -RULE.ciGate : ci[0] >= RULE.ciGate
   const passes =
     r.episodes >= RULE.minEpisodes &&
     Number.isFinite(excessPp) &&
-    excessPp >= RULE.minExcess &&
-    ci[0] >= RULE.ciGate
+    excessOk(excessPp, RULE.minExcess) &&
+    ciOk
   return {
     threshold,
     episodes: r.episodes,
@@ -261,10 +289,12 @@ function validateOutOfSample(s, key, from, to, threshold) {
     RULE.oos === 'off'
       ? true
       : RULE.oos === 'sign'
-        ? e.episodes >= RULE.minEpisodes && e.excessPp > 0
+        ? e.episodes >= RULE.minEpisodes && signOk(e.excessPp)
         : RULE.oos === 'excess'
-          ? e.episodes >= RULE.minEpisodes && e.excessPp >= RULE.minExcess
-          : e.episodes >= RULE.minEpisodes && e.excessPp >= RULE.minExcess && e.ci[0] >= 0
+          ? e.episodes >= RULE.minEpisodes && excessOk(e.excessPp, RULE.minExcess)
+          : e.episodes >= RULE.minEpisodes &&
+            excessOk(e.excessPp, RULE.minExcess) &&
+            (SIDE === 'up' ? e.ci[1] <= 0 : e.ci[0] >= 0)
   return { ...e, ok }
 }
 
@@ -474,10 +504,12 @@ if (MODE === 'check') {
 
 const title =
   MODE === 'grade' ? '现有水位定级（数值不动，只看站不站得住）' : '行动水位重标报告（只读，未写入 registry）'
+const dirLabel = SIDE === 'up' ? '上涨侧（涨到阈值之上）' : '下跌侧（跌到阈值之下）'
+const excessLabel = SIDE === 'up' ? `≤ ${-RULE.minExcess}pp` : `≥ ${RULE.minExcess}pp`
 console.log('═'.repeat(100))
 console.log(title)
 console.log(
-  `规则：超额 ≥ ${RULE.minExcess}pp，CI 下界 ≥ ${RULE.ciGate === Number.NEGATIVE_INFINITY ? '不做检验' : `${RULE.ciGate}pp`}，独立信号 ≥ ${RULE.minEpisodes} 段，样本外 ${RULE.oos}`,
+  `方向：${dirLabel}　规则：之后 ${RULE.horizon} 日超额 ${excessLabel}，CI ${SIDE === 'up' ? '上界' : '下界'} ≥ ${RULE.ciGate === Number.NEGATIVE_INFINITY ? '不做检验' : `${SIDE === 'up' ? -RULE.ciGate : RULE.ciGate}pp`}，独立信号 ≥ ${RULE.minEpisodes} 段，样本外 ${RULE.oos}`,
 )
 console.log('═'.repeat(100))
 
@@ -487,7 +519,9 @@ for (const [id, cn] of LIST) {
   for (const key of ['dev60', 'dev200']) {
     const c = r[key]
     const cur = registry[id]?.[key] ?? null
-    const mark = MODE === 'grade' ? '' : cur === c.level ? '' : `   ⚠️ registry 现值 ${fmtLvl(cur)}`
+    // 上涨侧没有可对拍的东西（registry 只有下跌侧水位），不挂这个标记
+    const mark =
+      MODE === 'grade' || SIDE === 'up' ? '' : cur === c.level ? '' : `   ⚠️ registry 现值 ${fmtLvl(cur)}`
     console.log(`  ${key}  → ${fmtLvl(c.level)}   ${GRADE_LABEL[c.grade]}${mark}`)
     if (c.full) {
       console.log(

@@ -26,3 +26,6 @@ worker-configuration.d.ts
 .tanstack
 .workbuddy
 .agents
+
+# 原型截图（验收用产物，可随时用 shots.mjs 重生成）
+docs/proto/shots

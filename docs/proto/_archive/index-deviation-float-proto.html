@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<!-- 版式：portrait（竖屏，默认，三栏）/ landscape（横屏，两栏）。改这里，布局和截图尺寸一起换 -->
+<meta name="proto-layout" content="landscape" />
+<title>指数偏离度浮窗 · 三方向原型</title>
+<!--
+  原型评审外壳（骨架）。三件事已经接好，别重造：
+  1. 左屏目录 / 中设备 / 右"这屏为什么这样"，全部由下方 NAV 数组驱动，改一处三处同步
+  2. 顶部「原型 / 规范」切换、屏间跳转、弹层、状态切换
+  3. 响应式：窄屏变横向屏签并铺满；?bare=<屏id> 输出纯设备画面（给截图用）
+
+  你要做的：把 --p-* 那组产品 token 换成这个产品的颜色，把 <section class="scr"> 里的
+  内容换成真实界面与真实文案。chrome（顶栏/目录/说明栏）不用改。
+-->
+<style>
+  /* ============ chrome：评审外壳自己的颜色，一般不用动 ============ */
+  :root{
+    color-scheme:light;
+    --ink:#17181A; --body:#3E4146; --muted:#6C7075; --faint:#8B877F; --faint2:#B5B1A9;
+    --line:rgba(23,24,26,.10); --hair:rgba(23,24,26,.08);
+    --wash:#F6F4F0; --paper:#fff; --canvas:#EAE7E1;
+    --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",system-ui,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    /* ============ 产品 token：换产品时先改这 6 个 ============ */
+    --p-ink:#17181A;        /* 主文字 */
+    --p-body:#3E4146;       /* 正文 */
+    --p-muted:#7A7E84;      /* 次要 */
+    --p-line:#E9E7E2;       /* 分隔 */
+    --p-wash:#F5F3EF;       /* 浅底 */
+    --p-accent:#1B6BE0;     /* 强调色 */
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%}
+  body{font-family:var(--sans);background:var(--canvas);color:var(--ink);
+    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+  button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  .num{font-variant-numeric:tabular-nums}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{height:64px;display:flex;align-items:center;gap:22px;padding:0 28px;
+    border-bottom:1px solid var(--line);position:sticky;top:0;
+    background:rgba(234,231,225,.9);backdrop-filter:blur(10px);z-index:20}
+  .brand{display:flex;align-items:center;gap:9px;font-size:14px}
+  .brand b{font-weight:600}
+  .brand .slash{color:var(--faint2)}
+  .brand .dir{color:var(--muted)}
+  /* 品牌位：有 logo 用 logo，没有就用首字/首字母。不要放模板图形。 */
+  .logo{width:22px;height:22px;border-radius:6px;background:var(--p-ink);color:var(--p-paper);
+    display:grid;place-items:center;font-size:12px;font-weight:600;line-height:1;overflow:hidden}
+  .logo img{width:100%;height:100%;object-fit:cover;display:block}
+  .seg{display:flex;gap:2px;padding:2px;background:rgba(23,24,26,.06);border-radius:9px;margin-left:auto}
+  .seg button{font-size:12.5px;color:var(--muted);padding:6px 13px;border-radius:7px}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .hint{font-size:12px;color:var(--faint);white-space:nowrap}
+  /* ---------- 三栏 ---------- */
+  .app{display:flex;align-items:flex-start;max-width:1560px;margin:0 auto;min-height:calc(100vh - 64px)}
+  .rail{width:236px;flex:0 0 236px;padding:26px 14px 40px 24px;position:sticky;top:64px;
+    max-height:calc(100vh - 64px);overflow-y:auto}
+  .rail-group{margin-bottom:22px}
+  .rail-group h3{font-size:10px;letter-spacing:.14em;color:var(--faint2);margin:0 0 8px 10px;font-weight:500}
+  .ritem{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:8px 10px;
+    border-radius:8px;font-size:13px;color:var(--body);border-left:2px solid transparent}
+  .ritem:hover{background:rgba(255,255,255,.5)}
+  .ritem.on{background:#fff;color:var(--ink);border-left-color:var(--ink);font-weight:500}
+  .ritem .n{font-size:10px;color:var(--faint2);width:15px}
+  .ritem.on .n{color:var(--faint)}
+  .ritem .st{margin-left:auto;font-size:9.5px;color:var(--faint);padding:1px 5px;
+    border-radius:4px;background:rgba(23,24,26,.05)}
+  .rail-foot{font-size:11px;line-height:1.7;color:var(--faint);padding:14px 10px 0;
+    border-top:1px solid var(--hair)}
+  .rail-foot b{color:var(--muted);font-weight:500}
+
+  .stage{flex:1;min-width:0;display:flex;align-items:flex-start;justify-content:center;
+    gap:50px;padding:34px 28px 60px}
+  .frame{display:block}
+
+  /* ---------- 设备 ---------- */
+  .device{width:390px;height:844px;flex:0 0 auto;background:var(--paper);
+    border:8px solid var(--ink);border-radius:44px;overflow:hidden;position:relative;
+    box-shadow:0 40px 90px rgba(23,24,26,.20),0 2px 0 rgba(255,255,255,.6) inset;
+    display:flex;flex-direction:column}
+  .winbar{display:none;height:34px;flex:0 0 34px;align-items:center;gap:6px;padding:0 12px;
+    border-bottom:1px solid var(--p-line);background:var(--p-wash)}
+  .winbar i{width:9px;height:9px;border-radius:50%;background:rgba(23,24,26,.18)}
+  .winbar .url{margin-left:10px;font-size:11.5px;color:var(--p-muted)}
+
+  /* 桌面端：画布是真的 1440×900，评审时整体缩小看（不影响内部布局），
+     ?bare=<屏> 时按 1:1 输出，给截图用 */
+  body[data-layout="landscape"] .winbar{display:flex}
+  body[data-layout="landscape"] .statusbar{display:none}
+  body[data-layout="landscape"] .device{width:1440px;height:900px;border:1px solid rgba(23,24,26,.16);
+    border-radius:12px;box-shadow:0 30px 70px rgba(23,24,26,.16);
+    transform:scale(var(--k,.58));transform-origin:top left}
+  body[data-layout="landscape"] .frame{width:calc(1440px * var(--k,.58));height:calc(900px * var(--k,.58))}
+  body[data-layout="landscape"].bare .device{transform:none}
+  body[data-layout="landscape"].bare .frame{width:1440px;height:900px}
+  /* 桌面端评审：两栏——屏签在上、画布自适应铺满；说明栏收成右侧抽屉。
+     三栏硬摆会把 1440 的稿子压到 0.58，看不清密度和留白，等于白画。 */
+  body[data-layout="landscape"] .app{display:block}
+  body[data-layout="landscape"] .rail{display:flex;gap:6px;overflow-x:auto;position:sticky;top:64px;
+    z-index:15;padding:10px 20px;max-height:none;width:auto;flex:none;
+    background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  body[data-layout="landscape"] .rail-group{display:flex;gap:4px;margin:0;align-items:center}
+  body[data-layout="landscape"] .rail-group h3,
+  body[data-layout="landscape"] .rail-foot{display:none}
+  body[data-layout="landscape"] .ritem{width:auto;white-space:nowrap;border-left:0;
+    padding:6px 12px;border-radius:7px;font-size:12.5px}
+  body[data-layout="landscape"] .ritem.on{box-shadow:inset 0 0 0 1px rgba(23,24,26,.14)}
+  body[data-layout="landscape"] .ritem .n{display:none}
+  body[data-layout="landscape"] .stage{aligned-items:flex-start;justify-content:center;
+    gap:0;padding:20px 24px 28px}
+  body[data-layout="landscape"] .notes{position:fixed;top:64px;right:0;bottom:0;width:352px;
+    max-height:none;background:#fff;border-left:1px solid var(--line);padding:24px 22px 40px;
+    z-index:40;transform:translateX(100%);transition:transform .22s;overflow-y:auto}
+  body[data-layout="landscape"].notes-open .notes{transform:none}
+  body[data-layout="landscape"] .notes-toggle{display:inline-block}
+  .notes-toggle{display:none;font-size:12.5px;color:var(--muted);padding:6px 10px;border-radius:7px;
+    background:rgba(23,24,26,.05);white-space:nowrap}
+
+  /* 桌面端密度默认值：屏内还是自己写，这几条只是别让手机尺度被带进来 */
+  body[data-layout="landscape"] .hd{height:56px;flex-basis:56px;padding:0 28px}
+  body[data-layout="landscape"] .bd{padding:24px 28px 32px}
+  body[data-layout="landscape"] .hero h1{font-size:30px;line-height:40px}
+  body[data-layout="landscape"] .row{padding:10px 0}
+  body[data-layout="landscape"] .dock{padding:14px 28px 18px}
+
+  .statusbar{height:30px;flex:0 0 30px;display:flex;align-items:center;justify-content:space-between;
+    padding:0 24px;font-size:11.5px;font-weight:600;background:var(--paper);position:relative;z-index:2}
+  .screens{flex:1;min-height:0;position:relative}
+  .scr{position:absolute;inset:0;display:none;flex-direction:column;background:var(--paper)}
+  .scr.on{display:flex}
+
+  /* ---------- 屏内通用件：够用就好，具体屏自己写 ---------- */
+  .hd{height:52px;flex:0 0 52px;display:flex;align-items:center;gap:8px;padding:0 14px;
+    border-bottom:1px solid var(--p-line)}
+  .hd .t{font-size:16px;font-weight:600}
+  .hd .r{margin-left:auto;font-size:13.5px;color:var(--p-accent)}
+  .bd{flex:1;min-height:0;overflow-y:auto;padding:16px 18px 28px}
+  .hero h1{font-size:26px;line-height:35px;font-weight:500;margin:0 0 4px}
+  .hero p{font-size:13.5px;line-height:22px;color:var(--p-muted);margin:0}
+  .row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:13px 0;
+    border-bottom:1px solid var(--p-line)}
+  .row:last-child{border-bottom:0}
+  .row .main{flex:1;min-width:0}
+  .row .title{display:block;font-size:14.5px;color:var(--p-ink)}
+  .row .sub{display:block;font-size:11.5px;color:var(--p-muted);margin-top:3px}
+  .tag{font-size:10.5px;color:var(--p-muted);background:var(--p-wash);padding:2px 6px;border-radius:4px}
+  .btn{display:block;width:100%;padding:13px;border-radius:12px;background:var(--p-ink);
+    color:#fff;font-size:14.5px;text-align:center}
+  .btn.ghost{background:none;color:var(--p-body);border:1px solid var(--p-line)}
+  .inp{display:flex;align-items:center;gap:8px;border:1px solid var(--p-line);border-radius:12px;
+    padding:12px 13px;font-size:14px;color:var(--p-muted)}
+  .dock{margin-top:auto;padding:12px 18px 20px;border-top:1px solid var(--p-line);background:var(--paper)}
+
+  /* ---------- 说明栏 ---------- */
+  .notes{width:322px;flex:0 0 322px;padding-top:8px;position:sticky;top:100px;
+    max-height:calc(100vh - 130px);overflow-y:auto}
+  .notes .no{font-size:10px;letter-spacing:.14em;color:var(--faint2);margin:0 0 6px}
+  .notes h2{font-size:21px;line-height:1.25;letter-spacing:-.01em;margin:0 0 8px;font-weight:600}
+  .notes .lead{font-size:13px;line-height:1.75;color:var(--body);margin:0 0 20px}
+  .nsec{margin-bottom:16px}
+  .nsec h4{font-size:10.5px;letter-spacing:.08em;color:var(--faint);font-weight:500;margin:0 0 6px}
+  .nsec ul{margin:0;padding-left:0;list-style:none}
+  .nsec li{font-size:12.5px;line-height:1.7;color:var(--body);padding-left:11px;position:relative}
+  .nsec li+li{margin-top:3px}
+  .nsec li:before{content:"";position:absolute;left:2px;top:9px;width:3px;height:3px;
+    border-radius:50%;background:var(--faint2)}
+  .notes code{font-family:var(--mono);font-size:11px;background:rgba(23,24,26,.06);padding:1px 4px;border-radius:3px}
+  .notes .more{margin-top:14px;font-size:12px;color:var(--p-accent)}
+
+  /* ---------- 规范页 ---------- */
+  .spec{display:none;flex:1;min-width:0;padding:44px 28px 80px}
+  .spec.on{display:block}
+  /* 点「规范」就直接让规范占满主区：原型区整块收起来，不要让人往下滚 */
+  body[data-view="spec"] .stage,
+  body[data-view="spec"] .rail,
+  body[data-view="spec"] .notes{display:none}
+  body[data-view="spec"] .app{display:block}
+  .spec-inner{max-width:880px;margin:0 auto}
+  .spec .kicker{font-size:10px;letter-spacing:.16em;color:var(--faint2);margin:0 0 10px}
+  .spec h1{font-size:40px;line-height:1.1;letter-spacing:-.03em;margin:0 0 10px;font-weight:600}
+  .spec .lead{font-size:14px;line-height:1.8;color:var(--body);max-width:660px;margin:0 0 8px}
+  .spec section{margin-top:38px;border-top:1px solid rgba(23,24,26,.12);padding-top:16px}
+  .spec h2{font-size:16px;margin:0 0 4px;font-weight:600}
+  .spec .note{font-size:12px;color:var(--faint);margin:0 0 14px}
+  .spec h3{font-size:12px;letter-spacing:.06em;color:var(--muted);margin:18px 0 8px;font-weight:500}
+  .spec table{width:100%;border-collapse:collapse;font-size:12.5px}
+  .spec th,.spec td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--hair);vertical-align:top}
+  .spec th{font-size:10px;letter-spacing:.1em;color:var(--faint2);font-weight:500}
+  .spec code{font-family:var(--mono);font-size:11.5px;background:rgba(23,24,26,.06);padding:1px 4px;border-radius:3px}
+  .swatches{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 4px}
+  .sw{width:104px}
+  .sw i{display:block;height:44px;border-radius:8px;border:1px solid var(--hair)}
+  .sw b{display:block;font-size:11.5px;font-weight:500;margin-top:6px}
+  .sw span{display:block;font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+
+  /* ---------- 弹层 ---------- */
+  .sheet-wrap{position:absolute;inset:0;z-index:30;display:none}
+  .sheet-wrap.on{display:block}
+  .backdrop{position:absolute;inset:0;background:rgba(23,24,26,.28);opacity:0;transition:opacity .18s}
+  .sheet-wrap.on .backdrop{opacity:1}
+  .sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;
+    padding:8px 20px 22px;transform:translateY(100%);transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+  .sheet-wrap.on .sheet{transform:none}
+  .sheet .grab{width:34px;height:4px;border-radius:2px;background:var(--p-line);margin:0 auto 12px}
+  .sheet h3{font-size:15px;font-weight:600;margin:0 0 12px;display:flex;align-items:center}
+  .sheet h3 .done{margin-left:auto;font-size:13px;font-weight:400;color:var(--p-accent)}
+  .sheet .opt{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+    text-align:left;padding:12px;border-radius:11px;background:var(--p-wash);margin-bottom:8px;font-size:14px}
+
+  /* ---------- 窄屏：目录变横签、说明收缩 ---------- */
+  @media (max-width:1240px){ .notes{width:280px;flex-basis:280px} }
+  /* 说明栏是这份稿最值钱的部分：窄屏不藏，堆到设备下面。
+     只在竖屏铺开，横屏的抽屉版式不能被这条改掉。 */
+  @media (max-width:1080px){
+    body:not([data-layout="landscape"]) .stage{flex-direction:column;align-items:center;gap:26px}
+    body:not([data-layout="landscape"]) .notes{display:block;width:100%;max-width:520px;flex:none;
+      position:static;max-height:none;padding:0 4px 44px}
+  }
+  @media (max-width:860px){
+    .app{display:block}
+    .rail{width:auto;position:sticky;top:56px;z-index:15;display:flex;gap:6px;overflow-x:auto;
+      padding:10px 14px;margin:0;max-height:none;background:rgba(255,255,255,.92);
+      backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+    .rail-group{display:flex;gap:4px;margin:0;align-items:center}
+    .rail-group h3,.rail-foot{display:none}
+    .ritem{width:auto;white-space:nowrap;border-left:0;padding:6px 10px;font-size:12px;border-radius:7px}
+    .ritem.on{box-shadow:inset 0 0 0 1px rgba(23,24,26,.14)}
+    .ritem .n{display:none}
+    .stage{flex-direction:column;align-items:center;gap:26px;padding:20px 16px 50px}
+    .topbar{height:56px;padding:0 16px;background:var(--paper)}
+    .brand .dir,.brand .slash,.hint{display:none}
+  }
+  @media (max-width:460px){
+    .stage{padding:0;gap:0}
+    /* 必须给 frame 定宽：.stage 是 align-items:center 的纵向 flex，frame 会收缩到内容宽，
+       而 .device{width:100%} 又按收缩后的 frame 算，结果屏宽塌到一百多像素。 */
+    .frame{width:100%}
+    .device{width:100%;height:calc(100dvh - 56px - 49px);border:0;border-radius:0;box-shadow:none}
+    .notes{padding:22px 20px 44px;max-width:none}
+    .statusbar{padding-top:0}
+    .spec{padding:22px 18px 60px}
+    .spec h1{font-size:30px}
+  }
+  /* 截图模式：只留设备，尺寸恰好 390×844，给 shot 脚本用 */
+  body.bare .topbar,body.bare .rail,body.bare .notes,body.bare .spec{display:none}
+  body.bare .app{display:block;min-height:0}
+  body.bare .stage{padding:0;gap:0;display:block}
+  body.bare .device{width:390px;height:844px;border:0;border-radius:0;box-shadow:none}
+  body.bare .frame{width:390px;height:844px}
+
+  /* ==================================================================
+     浮窗原型：桌面画布 + 三个方向
+     浮窗真实尺寸 252 × 330（收起 38），画布里同时给 1:1 和 1.6× 放大
+     ================================================================== */
+  :root{
+    --a-bg:rgba(13,15,17,.945); --a-ln:rgba(255,255,255,.075);
+    --a-ink:#E9E5DD; --a-dim:#9A948A; --a-faint:#5A564F;
+    --a-neg:#7FB39A; --a-pos:#CF7A60; --a-hot:#D8A03E;
+    --b-bg:#FCFAF6; --b-ln:rgba(24,22,18,.085);
+    --b-ink:#1C1A16; --b-dim:#8C8578; --b-faint:#C2BBAD;
+    --b-neg:#2E7A5A; --b-pos:#B4452C; --b-hot:#A85A2E;
+    --c-ink:#F2EFE8; --c-dim:rgba(242,239,232,.46); --c-hot:#E0A33F;
+    --mf:Consolas,"SF Mono",ui-monospace,Menlo,monospace;
+  }
+  /* 桌面画布：不要浏览器窗口条，900 高全给内容 */
+  body[data-layout="landscape"] .winbar{display:none}
+  .scr{background:transparent}
+  .scr.on{display:block}
+  body[data-layout="landscape"].bare .device{width:1440px;height:900px;border:0;border-radius:0;
+    box-shadow:none;transform:none}
+  body[data-layout="landscape"].bare .frame{width:1440px;height:900px}
+
+  /* ---------- 屏 01：三方向并排 ---------- */
+  .canvas{position:relative;width:1440px;height:900px;padding:0 76px;
+    background:linear-gradient(158deg,#1C2024 0%,#121518 66%,#0E1113 100%);color:#E6E2DA;
+    display:flex;flex-direction:column;justify-content:center}
+  .cap b{font-size:21px;font-weight:600;letter-spacing:-.01em}
+  .cap span{display:block;margin-top:7px;font-size:12.5px;color:#8B877F;max-width:780px}
+  .tri{display:flex;gap:140px;margin-top:50px;align-items:flex-start}
+  .slot{width:252px;flex:0 0 252px}
+  .slot-hd{display:flex;align-items:center;gap:9px;height:20px;margin-bottom:16px;
+    font-size:12px;color:#B6B0A6;letter-spacing:.01em}
+  .slot-hd i{width:18px;height:18px;border-radius:5px;background:rgba(255,255,255,.085);
+    display:grid;place-items:center;font:500 10px/1 var(--mf);color:#E6E2DA;font-style:normal}
+  .slot-hd em{margin-left:auto;font-style:normal;font-size:10px;color:#5E5A53;letter-spacing:.12em}
+  .slot-note{margin:20px 0 0;font-size:11.5px;line-height:1.8;color:#7A766F}
+  .canvas-foot{margin-top:52px;font-size:11px;color:#514D47;letter-spacing:.04em}
+
+  /* ---------- 浮窗公共 ---------- */
+  .fw{width:252px;border-radius:10px;overflow:hidden;position:relative;
+    font-family:var(--sans);user-select:none}
+  .fw-hd{display:flex;align-items:center;gap:7px;height:38px;padding:0 11px;cursor:pointer}
+  .fw-hd .n{font-family:var(--mf);font-size:15px;font-weight:600;letter-spacing:-.03em}
+  .fw-hd .of{font-size:10.5px;letter-spacing:.01em}
+  .fw-hd .tm{margin-left:auto;font-family:var(--mf);font-size:10px;letter-spacing:.02em}
+  .led{width:5px;height:5px;border-radius:50%;flex:0 0 auto}
+  .fw-bd{padding:3px 0 6px}
+  .fw-row{position:relative;display:flex;align-items:center;height:25px;padding:0 11px 0 13px;
+    gap:7px;cursor:pointer}
+  .fw-row .nm{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;letter-spacing:.01em}
+  .fw-row .ma{font-family:var(--mf);font-size:8.5px;letter-spacing:.03em}
+  .fw-row .v{width:48px;text-align:right;font-family:var(--mf);font-size:12.5px;
+    font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .fw-ft{padding:6px 11px 8px;font-size:9px;letter-spacing:.05em}
+  /* 收起态：只有一条 38px 的胶囊 */
+  .fw.closed .fw-bd,.fw.closed .fw-ft{display:none}
+
+  /* ---------- 方向 A：墨黑仪表 ---------- */
+  .fw--a{background:var(--a-bg);border:1px solid rgba(255,255,255,.085);
+    box-shadow:0 20px 48px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.055)}
+  .fw--a .fw-hd{border-bottom:1px solid var(--a-ln);color:var(--a-ink)}
+  .fw--a.closed .fw-hd{border-bottom:0}
+  .fw--a .of,.fw--a .tm{color:var(--a-faint)}
+  .fw--a .nm{color:#B6B0A6}
+  .fw--a .ma{color:#6E6A62}
+  .fw--a .v{color:var(--a-dim)}
+  .fw--a .v.neg{color:#5F8A75}
+  .fw--a .v.pos{color:#A9604B}
+  .fw--a .fw-row:hover{background:rgba(255,255,255,.045)}
+  .fw--a .fw-row.hit:before{content:"";position:absolute;left:0;top:0;bottom:0;
+    width:2px;background:var(--a-hot)}
+  .fw--a .fw-row.hit .nm{color:#F3F0E9}
+  .fw--a .fw-row.hit .v.neg{color:var(--a-neg)}
+  .fw--a .fw-row.hit .v.pos{color:var(--a-pos)}
+  .fw--a .fw-row.hit:hover{background:rgba(216,160,62,.1)}
+  .fw--a .fw-ft{color:#6B675F;border-top:1px solid var(--a-ln)}
+  .fw--a .led{background:#5FA57F;box-shadow:0 0 0 2px rgba(95,165,127,.15)}
+
+  /* ---------- 方向 B：纸白刻度 ---------- */
+  .fw--b{background:var(--b-bg);border:1px solid var(--b-ln);
+    box-shadow:0 18px 40px rgba(28,26,22,.13),inset 0 1px 0 #fff}
+  .fw--b .fw-hd{border-bottom:1px solid var(--b-ln);color:var(--b-ink)}
+  .fw--b.closed .fw-hd{border-bottom:0}
+  .fw--b .of,.fw--b .tm{color:var(--b-faint)}
+  .fw--b .nm{color:#5E594F}
+  .fw--b .ma{color:var(--b-faint)}
+  .fw--b .v{color:var(--b-dim)}
+  .fw--b .v.neg{color:var(--b-neg)}
+  .fw--b .v.pos{color:var(--b-pos)}
+  .fw--b .fw-row{height:28px}
+  .fw--b .fw-row+.fw-row{box-shadow:none}
+  .fw--b .fw-row:hover{background:rgba(24,22,18,.028)}
+  /* 水位尺画在行底边上：轴就是分隔线，不另占一行，也不压文字 */
+  .fw--b .ruler{position:absolute;left:11px;right:11px;bottom:0;height:2px;border-radius:1px;
+    background:rgba(24,22,18,.10)}
+  .fw--b .ruler s{position:absolute;top:0;height:2px;border-radius:1px;background:var(--b-hot);
+    text-decoration:none}
+  .fw--b .ruler i{position:absolute;top:-2px;width:1px;height:6px;background:rgba(24,22,18,.26)}
+  .fw--b .ruler u{position:absolute;top:-1px;width:4px;height:4px;border-radius:50%;
+    background:var(--b-dim);transform:translateX(-2px);text-decoration:none}
+  .fw--b .hit .nm{color:var(--b-hot);font-weight:500}
+  .fw--b .fw-ft{color:#A79F91;border-top:1px solid var(--b-ln)}
+  .fw--b .led{background:#3C8A68;box-shadow:0 0 0 2px rgba(60,138,104,.14)}
+
+  /* ---------- 方向 C：无容器投影 ---------- */
+  .fw--c{background:none;border:0;box-shadow:none;width:218px;
+    text-shadow:0 1px 2px rgba(0,0,0,.62),0 0 16px rgba(0,0,0,.4)}
+  .fw--c .rule{position:absolute;left:0;top:26px;bottom:22px;width:1px;
+    background:linear-gradient(180deg,rgba(242,239,232,.26),rgba(242,239,232,.03))}
+  .fw--c .fw-c-hd{font-family:var(--mf);font-size:9.5px;letter-spacing:.14em;
+    color:rgba(242,239,232,.44);margin:0 0 9px 14px}
+  .fw--c .fw-bd{padding:0}
+  .fw--c .fw-row{height:21px;padding:0 0 0 17px;gap:0}
+  .fw--c .fw-row:before{content:"";position:absolute;left:7px;top:9px;width:3px;height:3px;
+    border:1px solid rgba(242,239,232,.45);box-sizing:border-box}
+  .fw--c .fw-row.hit:before{background:var(--c-hot);border-color:var(--c-hot)}
+  .fw--c .nm{color:rgba(242,239,232,.74);font-size:11.5px}
+  .fw--c .v{color:rgba(242,239,232,.58);font-size:11.5px;width:46px}
+  .fw--c .fw-row:hover{background:rgba(255,255,255,.055);border-radius:3px}
+  .fw--c .hit .nm{color:#F5F2EB}
+  .fw--c .hit .v{color:#F5F2EB}
+  .fw--c .fw-sum{margin:10px 0 0 14px;padding-top:8px;border-top:1px solid rgba(242,239,232,.16);
+    font-size:10.5px;color:var(--c-dim);letter-spacing:.02em}
+
+  /* ---------- 屏 02–04：真实桌面 ---------- */
+  .desk{position:relative;width:1440px;height:900px;overflow:hidden}
+  .wall{position:absolute;inset:0;z-index:0}
+  .desk--dark .wall{background:
+    radial-gradient(920px 640px at 74% 12%,rgba(118,142,162,.34),transparent 62%),
+    radial-gradient(720px 540px at 16% 84%,rgba(138,110,82,.20),transparent 62%),
+    linear-gradient(152deg,#2A3037,#161B1F 74%)}
+  .desk--light .wall{background:
+    radial-gradient(940px 660px at 76% 10%,rgba(255,255,255,.85),transparent 58%),
+    radial-gradient(760px 580px at 18% 86%,rgba(206,186,156,.40),transparent 62%),
+    linear-gradient(152deg,#EFEBE3,#DBD6CA 78%)}
+  .win{position:absolute;left:110px;top:88px;width:900px;height:620px;border-radius:9px;
+    overflow:hidden;filter:blur(1.7px);z-index:1;color:#808080}
+  .desk--dark .win{background:rgba(255,255,255,.058);border:1px solid rgba(255,255,255,.10);
+    box-shadow:0 30px 70px rgba(0,0,0,.38)}
+  .desk--light .win{background:rgba(255,255,255,.74);border:1px solid rgba(24,22,18,.065);
+    box-shadow:0 26px 60px rgba(58,50,38,.14)}
+  .win-bar{height:38px;display:flex;align-items:center;gap:7px;padding:0 14px}
+  .win-bar i{width:9px;height:9px;border-radius:50%;background:rgba(128,126,120,.30)}
+  .win-body{padding:22px 26px}
+  .win-body span{display:block;height:3px;border-radius:2px;margin-bottom:13px;
+    background:currentColor;opacity:.10}
+  .zoom{position:absolute;left:104px;top:120px;z-index:3}
+  .zoom-hold{width:404px;height:540px}
+  .zoom .fw{transform:scale(1.6);transform-origin:top left}
+  .tag{position:absolute;font-size:10.5px;letter-spacing:.1em;white-space:nowrap}
+  .tag--z{left:0;top:-26px}
+  .tag--s{right:0;bottom:-24px}
+  .desk--dark .tag{color:#6B665F}
+  .desk--light .tag{color:#8B8375}
+  .spot{position:absolute;right:104px;bottom:92px;z-index:3}
+  .desk--light .spot .fw{outline:1px dashed rgba(24,22,18,.20);outline-offset:4px}
+
+  /* ---------- 屏 05：三态与唤醒 ---------- */
+  .panel{position:relative;width:1440px;height:900px;background:#15181B;color:#DCD7CE;
+    padding:0 68px;display:flex;flex-direction:column;justify-content:center}
+  .panel-hd h2{font-size:20px;font-weight:600;margin:0 0 7px}
+  .panel-hd p{margin:0;font-size:12.5px;color:#827D75}
+  .panel-cols{display:flex;gap:78px;margin-top:44px;justify-content:space-between}
+  .col-t{font-size:10px;letter-spacing:.16em;color:#5C5851;margin:0 0 20px}
+  .wake{display:flex;align-items:flex-start;gap:22px;margin-bottom:30px}
+  .wake-lbl{width:76px;flex:0 0 76px;text-align:right;font-size:11px;color:#6E6961;
+    padding-top:10px;line-height:1.5}
+  .ghost-box{width:252px;height:38px;border:1px dashed rgba(255,255,255,.16);border-radius:10px;
+    display:flex;align-items:center;padding:0 12px;font-size:11.5px;color:#5F5B54}
+  .pill{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;
+    border-radius:10px;font-size:12px}
+  .pill--warn{background:rgba(13,15,17,.94);border:1px solid rgba(216,160,62,.34);
+    box-shadow:0 14px 30px rgba(0,0,0,.4)}
+  .pill--warn .nm{color:#E9E5DD}
+  .pill--warn .v{font-family:var(--mf);font-size:12px;color:var(--a-neg);
+    font-variant-numeric:tabular-nums}
+  .pill--warn .d{font-size:10.5px;color:#B08A4A}
+  .pill-note{font-size:11px;line-height:1.75;color:#6E6961;margin:12px 0 0 82px;max-width:330px}
+  .scale-row{display:flex;gap:22px;margin-top:22px}
+  .st{display:flex;flex-direction:column;gap:8px}
+  .st .pill{width:252px;border-radius:8px}
+  .pill--live{background:#12161A;border:1px solid rgba(95,165,127,.3);color:#DCD7CE}
+  .pill--cached{background:#16150F;border:1px solid rgba(216,160,62,.3);color:#DCD7CE}
+  .pill--snap{background:#15171A;border:1px solid rgba(255,255,255,.13);color:#B9B4AC}
+  .st-lbl{font-size:10.5px;color:#6E6961;letter-spacing:.04em}
+  .tray{width:188px;background:#FCFBF8;border:1px solid rgba(24,22,18,.12);border-radius:7px;
+    padding:5px;box-shadow:0 18px 44px rgba(0,0,0,.34);color:#1C1A16;font-size:12px}
+  .tray-hd{padding:7px 10px 8px;font-size:9.5px;letter-spacing:.1em;color:#A9A29A;
+    border-bottom:1px solid rgba(24,22,18,.07);margin-bottom:4px}
+  .tray-row{display:flex;align-items:center;gap:8px;height:27px;padding:0 10px;border-radius:4px}
+  .tray-row:hover{background:#EDE9E1}
+  .tray-row .ck{color:#2E7A5A;font-size:11px;width:12px}
+  .tray-sep{height:1px;background:rgba(24,22,18,.07);margin:4px 6px}
+
+  /* ---------- 展示模式 ?show=1：去掉评审外壳，五屏竖排滚动 ---------- */
+  body.show{background:#0E1113}
+  body.show .topbar,
+  body.show .rail,
+  body.show .notes,
+  body.show .notes-toggle,
+  body.show .spec{display:none !important}
+  body.show .app{display:block;max-width:none;min-height:0}
+  body.show .stage{display:block;padding:0;gap:0;align-items:stretch}
+  body.show .frame{width:100% !important;height:auto !important;overflow:hidden}
+  body.show .device{width:1440px !important;height:auto !important;border:0 !important;
+    border-radius:0 !important;box-shadow:none !important;transform:none !important;
+    display:block;background:transparent}
+  body.show .winbar{display:none}
+  body.show .screens{position:static;height:auto}
+  body.show .scr{position:relative;inset:auto;display:block;height:900px;margin-bottom:2px}
+  body.show .scr.on{display:block}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" id="brand" aria-hidden="true">产</span>
+    <b>产品名</b><span class="slash">/</span><span class="dir">原型 v1</span>
+  </div>
+  <span class="hint">左边选屏，中间可点</span>
+  <button class="notes-toggle" data-notes-toggle>这一屏为什么这样</button>
+  <div class="seg">
+    <button data-view="proto" class="on">原型</button>
+    <button data-view="spec">规范</button>
+  </div>
+</header>
+
+<div class="app">
+  <aside class="rail" id="rail"><!-- 由 NAV 生成 --></aside>
+
+  <div class="stage">
+    <div class="frame">
+    <div class="device">
+      <div class="winbar"><i></i><i></i><i></i><span class="url">product.local / schedule</span></div>
+      <div class="statusbar">
+        <span class="num">9:41</span>
+        <span style="display:flex;gap:5px;align-items:center">
+          <svg width="17" height="11" viewBox="0 0 17 11" fill="none"><rect x="0" y="7" width="3" height="4" rx="1" fill="currentColor"/><rect x="4.5" y="5" width="3" height="6" rx="1" fill="currentColor"/><rect x="9" y="2.5" width="3" height="8.5" rx="1" fill="currentColor"/><rect x="13.5" y="0" width="3" height="11" rx="1" fill="currentColor" opacity=".28"/></svg>
+          <svg width="24" height="11" viewBox="0 0 24 11" fill="none"><rect x=".6" y=".6" width="20" height="9.8" rx="2.8" stroke="currentColor" stroke-opacity=".35" stroke-width="1.1"/><rect x="2.2" y="2.2" width="14" height="6.6" rx="1.6" fill="currentColor"/></svg>
+        </span>
+      </div>
+
+      <div class="screens">
+
+        <!-- ======== 01 三方向对照 ======== -->
+        <section class="scr on" data-scr="compare">
+          <div class="canvas">
+            <div class="cap">
+              <b>同一份数据，三种承载方式</b>
+              <span>都是 252px 宽、同样一份数据。差别只在信息靠什么说清：对比度 / 刻度 / 留白。</span>
+            </div>
+            <div class="tri">
+              <div class="slot">
+                <div class="slot-hd"><i>A</i>墨黑仪表<em>对比度</em></div>
+                <div data-mount="A"></div>
+                <p class="slot-note">深底把数字逼成唯一的亮部。<br>信息量最大，也最挑壁纸。</p>
+              </div>
+              <div class="slot">
+                <div class="slot-hd"><i>B</i>纸白刻度<em>刻度</em></div>
+                <div data-mount="B"></div>
+                <p class="slot-note">每行一条水位尺，刻度是该指数的<br>真实阈值，位置各不相同。</p>
+              </div>
+              <div class="slot">
+                <div class="slot-hd"><i>C</i>无容器投影<em>留白</em></div>
+                <div data-mount="C"></div>
+                <p class="slot-note">没有底板，只有两列字。<br>默认只列触发的 5 个。</p>
+              </div>
+            </div>
+            <div class="canvas-foot">1 : 1 实际大小 · 宽 252 · 数据取自 /api/all，2026-12-02 14:32，触发 5 / 10</div>
+          </div>
+        </section>
+
+        <!-- ======== 02 方向 A ======== -->
+        <section class="scr" data-scr="dirA">
+          <div class="desk desk--dark">
+            <div class="wall"></div>
+            <div class="win">
+              <div class="win-bar"><i></i><i></i><i></i></div>
+              <div class="win-body">
+                <span style="width:38%"></span><span style="width:72%"></span><span style="width:61%"></span>
+                <span style="width:78%"></span><span style="width:44%"></span><span style="width:66%"></span>
+                <span style="width:52%"></span>
+              </div>
+            </div>
+            <div class="zoom">
+              <span class="tag tag--z">1.6× 放大</span>
+              <div class="zoom-hold"><div data-mount="A"></div></div>
+            </div>
+            <div class="spot">
+              <div data-mount="A"></div>
+              <span class="tag tag--s">1 : 1 实际大小</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======== 03 方向 B ======== -->
+        <section class="scr" data-scr="dirB">
+          <div class="desk desk--light">
+            <div class="wall"></div>
+            <div class="win">
+              <div class="win-bar"><i></i><i></i><i></i></div>
+              <div class="win-body">
+                <span style="width:44%"></span><span style="width:66%"></span><span style="width:52%"></span>
+                <span style="width:73%"></span><span style="width:39%"></span><span style="width:58%"></span>
+                <span style="width:47%"></span>
+              </div>
+            </div>
+            <div class="zoom">
+              <span class="tag tag--z">1.6× 放大</span>
+              <div class="zoom-hold"><div data-mount="B"></div></div>
+            </div>
+            <div class="spot">
+              <div data-mount="B"></div>
+              <span class="tag tag--s">1 : 1 实际大小</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======== 04 方向 C ======== -->
+        <section class="scr" data-scr="dirC">
+          <div class="desk desk--dark">
+            <div class="wall"></div>
+            <div class="win" style="left:600px;top:96px;width:760px;height:250px">
+              <div class="win-bar"><i></i><i></i><i></i></div>
+              <div class="win-body">
+                <span style="width:31%"></span><span style="width:69%"></span><span style="width:55%"></span>
+                <span style="width:64%"></span><span style="width:42%"></span>
+              </div>
+            </div>
+            <div class="zoom">
+              <span class="tag tag--z">1.6× 放大</span>
+              <div class="zoom-hold" style="height:300px"><div data-mount="C"></div></div>
+            </div>
+            <div class="spot">
+              <div data-mount="C"></div>
+              <span class="tag tag--s">1 : 1 实际大小</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======== 05 三态与唤醒 ======== -->
+        <section class="scr" data-scr="states">
+          <div class="panel">
+            <div class="panel-hd">
+              <h2>三档唤醒 × 数据三态</h2>
+              <p>默认不占屏幕。接近水位才出现一行字，跌破才展开。数据不可信时如实说。</p>
+            </div>
+            <div class="panel-cols">
+              <div style="flex:0 0 660px">
+                <div class="col-t">三档唤醒（由静到动）</div>
+
+                <div class="wake">
+                  <div class="wake-lbl">静默<br>差 5pp 以上</div>
+                  <div>
+                    <div class="ghost-box">没有窗口 · 只在托盘图标上有一个灰点</div>
+                    <p class="pill-note" style="margin-left:0">完全不出现在屏幕上。轮询降到 60 分钟一次。</p>
+                  </div>
+                </div>
+
+                <div class="wake">
+                  <div class="wake-lbl">预告<br>差 1pp 内</div>
+                  <div>
+                    <div class="pill pill--warn"><span class="nm">恒生指数</span><span class="v">−5.3</span><span class="d">差 1.7</span></div>
+                    <p class="pill-note" style="margin-left:0">只有一行字，鼠标划过就消失。这一档是为了不让「差一点点」被静默吞掉。</p>
+                  </div>
+                </div>
+
+                <div class="wake" style="margin-bottom:0">
+                  <div class="wake-lbl">触发<br>跌破水位</div>
+                  <div><div data-mount="A"></div></div>
+                </div>
+              </div>
+
+              <div style="flex:0 0 380px">
+                <div class="col-t">数据三态（必须显示）</div>
+                <div style="display:flex;flex-direction:column;gap:14px">
+                  <div class="st">
+                    <div class="pill pill--live"><span class="led" style="background:#5FA57F;box-shadow:0 0 0 2px rgba(95,165,127,.15)"></span><b style="font-family:var(--mf);font-size:14px">5</b><span style="color:#8A857C;font-size:10.5px">/10</span><span style="margin-left:auto;font-family:var(--mf);font-size:10px;color:#6E6961">14:32</span></div>
+                    <span class="st-lbl">live · 20 分钟内抓到的实时值</span>
+                  </div>
+                  <div class="st">
+                    <div class="pill pill--cached"><span class="led" style="background:#D8A03E;box-shadow:0 0 0 2px rgba(216,160,62,.15)"></span><b style="font-family:var(--mf);font-size:14px;color:#C9C2B6">5</b><span style="color:#8A857C;font-size:10.5px">/10</span><span style="margin-left:auto;font-family:var(--mf);font-size:10px;color:#8A7452">09:10</span></div>
+                    <span class="st-lbl">cached · 上次成功抓取，数字可能过期</span>
+                  </div>
+                  <div class="st">
+                    <div class="pill pill--snap"><span class="led" style="background:#7A766E"></span><b style="font-family:var(--mf);font-size:14px;color:#9A948A">5</b><span style="color:#6E6961;font-size:10.5px">/10</span><span style="margin-left:auto;font-family:var(--mf);font-size:10px;color:#5C5851">11-28</span></div>
+                    <span class="st-lbl">snapshot · 内置快照，跟随版本走</span>
+                  </div>
+                </div>
+
+                <div class="col-t" style="margin:36px 0 14px">托盘菜单</div>
+                <div class="tray">
+                  <div class="tray-hd">指数偏离度 · 5 个在水位下</div>
+                  <div class="tray-row">显示浮窗</div>
+                  <div class="tray-row">立即刷新</div>
+                  <div class="tray-row"><span class="ck">✓</span>开机自动启动</div>
+                  <div class="tray-sep"></div>
+                  <div class="tray-row">打开站点</div>
+                  <div class="tray-row">退出</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======== 行详情弹层 ======== -->
+        <div class="sheet-wrap" data-sheet="row">
+          <div class="backdrop" data-close></div>
+          <div class="sheet" style="max-width:400px;margin:0 auto">
+            <div class="grab"></div>
+            <h3><span id="shName">沪深300</span><button class="done" data-close>关闭</button></h3>
+            <div id="shBody" style="font-size:13px;line-height:1.9;color:#3E4146;padding-bottom:10px"></div>
+            <div class="btn" style="border-radius:9px;padding:11px;font-size:13px">在浏览器打开详情</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <aside class="notes" id="notes"></aside>
+  </div>
+
+  <!-- ======== 规范页：只放真有分歧的东西 ======== -->
+  <section class="spec" id="spec">
+    <div class="spec-inner">
+      <p class="kicker">DESIGN SPEC · 2026.01</p>
+      <h1>产品名</h1>
+      <p class="lead">三句话说清这个产品为什么长这样：它替用户省掉的到底是什么。</p>
+
+      <section>
+        <h2>00 三条原则</h2>
+        <p class="note">原则要能用来拒绝需求，不能正确但无用。</p>
+        <h3>01 一屏一件事</h3>
+        <p class="lead" style="font-size:13px">详情页不做仪表盘……</p>
+      </section>
+
+      <section>
+        <h2>01 色彩与字阶</h2>
+        <div class="swatches">
+          <div class="sw"><i style="background:var(--p-ink)"></i><b>主文字</b><span>--p-ink</span></div>
+          <div class="sw"><i style="background:var(--p-body)"></i><b>正文</b><span>--p-body</span></div>
+          <div class="sw"><i style="background:var(--p-muted)"></i><b>次要</b><span>--p-muted</span></div>
+          <div class="sw"><i style="background:var(--p-line)"></i><b>分隔</b><span>--p-line</span></div>
+          <div class="sw"><i style="background:var(--p-wash)"></i><b>浅底</b><span>--p-wash</span></div>
+          <div class="sw"><i style="background:var(--p-accent)"></i><b>强调</b><span>--p-accent</span></div>
+        </div>
+        <table>
+          <tr><th>用途</th><th>字号 / 行高</th><th>字重</th></tr>
+          <tr><td>页面标题</td><td>26 / 35</td><td>500</td></tr>
+          <tr><td>区块标题</td><td>16 / 24</td><td>600</td></tr>
+          <tr><td>正文</td><td>14 / 22</td><td>400</td></tr>
+          <tr><td>次要</td><td>12 / 18</td><td>400</td></tr>
+          <tr><td>时间码 / 数字</td><td>11.5 / 16</td><td>400 · tabular</td></tr>
+        </table>
+      </section>
+
+      <section>
+        <h2>02 明确不做</h2>
+        <p class="note">每条都写清为什么不做，否则下一版会被重新提出来。</p>
+        <table><tr><th>不做</th><th>原因</th></tr>
+          <tr><td>…</td><td>…</td></tr></table>
+      </section>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ================= 单一事实源：改这里，目录 / 屏 / 说明栏三处同步 ================= */
+  var NAV = [
+    {
+      group: '对照', id: 'compare', no: '01', label: '三方向',
+      title: '三方向对照',
+      lead: '同一份 2026-12-02 14:32 的真实数据，三个方向都按 252px 宽、10 行画。差别只在信息靠什么说清。',
+      secs: [
+        ['关键交互', ['点浮窗顶部 → 收起 / 展开（38px 胶囊 ↔ 330px 列表）', '点任意一行 → 行详情弹层，再看「在浏览器打开」', '三个方向都只显示「是否触发」，不写「值得关注」']],
+        ['真数据', ['10 个指数的 dev60 / dev200 / 阈值取自 <code>/api/all</code> 当日返回，未手工调整', '触发 5 个：沪深300 / 中证A500 / 中证500 / 创业板指 / 恒生科技']],
+        ['共同约束', ['每行只显示 binding 那条均线（已触发取更深的、未触发取更近的），与总览排序同一套口径', '不显示胜率、不显示超额——那是 <code>/stats</code> 的事']]
+      ]
+    },
+    {
+      group: '方向', id: 'dirA', no: '02', label: 'A 墨黑',
+      title: 'A · 墨黑仪表',
+      lead: '深色底把数字逼成唯一的亮部。它最像仪表，也最挑桌面——浅色壁纸上会像一块黑补丁。',
+      secs: [
+        ['关键交互', ['触发行左侧 2px 琥珀竖条 + 极淡底色，其余行纯文字', 'hover 行亮一档，数值不变色（颜色只表示涨跌，不表示触发）']],
+        ['为什么这样', ['科技感只用三处：等宽数字对齐、2px 竖条、一个 5px 状态点。没有发光、网格、扫描线', '深底 94.5% 不透明，不用 backdrop-filter——真机上它是逐帧重绘的主要来源']],
+        ['已知代价', ['深色浮窗在浅色 Excel / 网页上存在感很强，适合常年深色主题的人']]
+      ]
+    },
+    {
+      group: '方向', id: 'dirB', no: '03', label: 'B 纸白',
+      title: 'B · 纸白刻度',
+      lead: '和站点同一套暖白。它不「科技」，但连挂 8 小时眼睛最舒服，从浮窗点到详情页也没有落差。',
+      secs: [
+        ['关键交互', ['每行底部一条水位尺：浅灰是量程，竖线是该指数的真实阈值，方块是当前值', '触发行名称与方块用赭红，不加块、不加条']],
+        ['真数据', ['量程统一 0 → −20%，所以 −4% 的创业板阈值与 −20% 的恒生科技阈值会落在不同位置——这个差异本身就是信息']],
+        ['已知代价', ['28px 行高比 A 高 3px，10 行多占 30px；信息密度略低']]
+      ]
+    },
+    {
+      group: '方向', id: 'dirC', no: '04', label: 'C 投影',
+      title: 'C · 无容器投影',
+      lead: '没有底板、没有边框，只有两列字浮在桌面上。默认只列触发的 5 个，其余折叠成一行。',
+      secs: [
+        ['关键交互', ['触发行左侧 4px 实心方块，未触发不出现', 'hover 行才浮出极淡圆角底——这是它唯一「有形」的时刻']],
+        ['为什么这样', ['它最接近你选的「平时不出现」：没触发时整块不存在，触发时像一行字幕', '代价是浅色壁纸必须自动反成深字，这个跟随要在真机上验证']],
+        ['已知代价', ['可读性最差、拖拽热区最不明显；不建议做成默认']]
+      ]
+    },
+    {
+      group: '行为', id: 'states', no: '05', label: '三态与唤醒',
+      title: '三档唤醒 × 数据三态',
+      lead: '你选了「平时隐藏、触发才出现」。但只有两档会漏掉「差一点点」，所以中间加了一档预告。',
+      secs: [
+        ['三档唤醒', ['静默：全部差 5pp 以上 → 不出窗口，轮询降到 60 分钟', '预告：有指数距水位 1pp 内 → 一行胶囊，不加阴影、不抢焦点', '触发：跌破水位 → 展开列表；两个水位都跌破才展开，只破一个只出预告']],
+        ['数据三态', ['live / cached / snapshot 用点色区分，且必须写清时间戳——兜底冒充实时是这个产品最不能犯的错', '不可信时不参与判定，宁可不报：沿用通知 worker 的 <code>trusted()</code>口径']],
+        ['轮询', ['交易时段 10 分钟、窗口外 60 分钟；失败退避 20 / 40 分钟，连续 3 次全失败停 1 小时', '<code>/api/all</code> 实测 1.6–9.4s、31KB，响应头没有 <code>cf-cache-status</code>——不能指望 CDN 挡']]
+      ]
+    }
+  ];
+
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var state = { nav: NAV[0].id };
+
+  /* 品牌位：有资产就填 data URI（单文件零外链），没有就用一个字的 monogram。
+     中文名取首字、拉丁名取首字母——拼音首字母对中文名没有辨识度。 */
+  var BRAND = { mark: '偏', logo: '' };
+
+  /* ================= 浮窗数据：/api/all 2026-12-02 14:32 的真实返回 =================
+     hit 表示哪个口径跌破了标定水位；t200 为 null 表示该口径没有水位（纳斯达克100）。 */
+  var ROWS = [
+    { id: 'hs300',   name: '沪深300',     dev60: -3.37,  dev200: -11.5,  t60: -4,  t200: -8,   hit: '200' },
+    { id: 'a500',    name: '中证A500',    dev60: -4.42,  dev200: -14.36, t60: -4,  t200: -10,  hit: 'both' },
+    { id: 'csi500',  name: '中证500',     dev60: -5.32,  dev200: -17.29, t60: -7,  t200: -10,  hit: '200' },
+    { id: 'chinext', name: '创业板指',    dev60: -11.9,  dev200: -30.78, t60: -4,  t200: -12,  hit: 'both' },
+    { id: 'hstech',  name: '恒生科技',    dev60: -12.51, dev200: -26.03, t60: -8,  t200: -20,  hit: 'both' },
+    { id: 'hsi',     name: '恒生指数',    dev60: -5.28,  dev200: -9.58,  t60: -7,  t200: -14,  hit: 'none' },
+    { id: 'star50',  name: '科创50',      dev60: 0.05,   dev200: -11.1,  t60: -4,  t200: -16,  hit: 'none' },
+    { id: 'sp500',   name: '标普500',     dev60: -2.5,   dev200: 0.6,    t60: -7,  t200: -10,  hit: 'none' },
+    { id: 'nasdaq',  name: '纳斯达克100', dev60: -5.16,  dev200: -2.16,  t60: -10, t200: null, hit: 'none' },
+    { id: 'n225',    name: '日经225',     dev60: -4.62,  dev200: -2.96,  t60: -10, t200: -18,  hit: 'none' }
+  ];
+  var SWEEP = 20; /* 水位尺量程：|偏离度| 0 → 20 对应 0 → 100%，超出就落在末端 */
+
+  function fmtDev(v) {
+    if (v == null) return '—';
+    return (v < 0 ? '−' : '+') + Math.abs(v).toFixed(1);
+  }
+  function fmtPct(v) {
+    if (v == null) return '—';
+    return (v < 0 ? '−' : '+') + Math.abs(v) + '%';
+  }
+  function toneOf(v) { return v < -0.05 ? 'neg' : (v > 0.05 ? 'pos' : ''); }
+  function hitOf(r) { return r.hit !== 'none'; }
+
+  /* binding：已触发的取「相对阈值更深」的那条均线，未触发的取「离阈值更近」的。
+     与总览页 distanceToAction() 同一套口径，不另造第三套判定。 */
+  function bindingOf(r) {
+    var c = [];
+    if (r.t60 != null) c.push({ ma: '60', v: r.dev60, t: r.t60 });
+    if (r.t200 != null) c.push({ ma: '200', v: r.dev200, t: r.t200 });
+    var hit = c.filter(function (x) { return x.v <= x.t; });
+    if (hit.length) {
+      hit.sort(function (a, b) { return (a.v / a.t) - (b.v / b.t); });
+      return hit[hit.length - 1];
+    }
+    c.sort(function (a, b) { return Math.abs(a.v - a.t) - Math.abs(b.v - b.t); });
+    return c[0];
+  }
+
+  function mk(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function rowsAB(dir) {
+    return ROWS.map(function (r) {
+      var b = bindingOf(r);
+      var row = mk('div', 'fw-row' + (hitOf(r) ? ' hit' : ''));
+      row.setAttribute('data-row', r.id);
+      row.appendChild(mk('span', 'nm', r.name));
+      row.appendChild(mk('span', 'ma', b.ma));
+      row.appendChild(mk('span', 'v ' + toneOf(b.v), fmtDev(b.v)));
+      if (dir === 'B') {
+        var ruler = mk('div', 'ruler');
+        var tp = Math.min(100, Math.abs(b.t) / SWEEP * 100);
+        var vp = Math.min(100, Math.abs(b.v) / SWEEP * 100);
+        if (hitOf(r)) {
+          var seg = mk('s');
+          seg.style.left = Math.min(tp, vp).toFixed(1) + '%';
+          seg.style.width = Math.abs(vp - tp).toFixed(1) + '%';
+          ruler.appendChild(seg);
+        }
+        var tick = mk('i');
+        tick.style.left = tp.toFixed(1) + '%';
+        var knob = mk('u');
+        knob.style.left = vp.toFixed(1) + '%';
+        ruler.appendChild(tick);
+        ruler.appendChild(knob);
+        row.appendChild(ruler);
+      }
+      return row;
+    });
+  }
+
+  function floatAB(dir) {
+    var fw = mk('div', 'fw fw--' + dir.toLowerCase());
+    var hd = mk('div', 'fw-hd');
+    hd.setAttribute('data-toggle', '');
+    hd.appendChild(mk('i', 'led'));
+    hd.appendChild(mk('span', 'n', String(ROWS.filter(hitOf).length)));
+    hd.appendChild(mk('span', 'of', '/10 触发'));
+    hd.appendChild(mk('span', 'tm', '14:32'));
+    fw.appendChild(hd);
+    var bd = mk('div', 'fw-bd');
+    rowsAB(dir).forEach(function (row) { bd.appendChild(row); });
+    fw.appendChild(bd);
+    fw.appendChild(mk('div', 'fw-ft', '历史频率 · 非预测 · live'));
+    return fw;
+  }
+
+  function floatC() {
+    var fw = mk('div', 'fw fw--c');
+    fw.appendChild(mk('div', 'rule'));
+    var hits = ROWS.filter(hitOf);
+    var rest = ROWS.filter(function (r) { return !hitOf(r); });
+    var near = rest.slice().sort(function (a, b) {
+      var x = bindingOf(a), y = bindingOf(b);
+      return Math.abs(x.v - x.t) - Math.abs(y.v - y.t);
+    })[0];
+    fw.appendChild(mk('div', 'fw-c-hd', '触发 ' + hits.length + ' / 10 · 14:32'));
+    var bd = mk('div', 'fw-bd');
+    hits.forEach(function (r) {
+      var b = bindingOf(r);
+      var row = mk('div', 'fw-row hit');
+      row.setAttribute('data-row', r.id);
+      row.appendChild(mk('span', 'nm', r.name));
+      row.appendChild(mk('span', 'v', fmtDev(b.v)));
+      bd.appendChild(row);
+    });
+    var nd = near ? Math.abs(bindingOf(near).v - bindingOf(near).t).toFixed(1) : '—';
+    bd.appendChild(mk('div', 'fw-sum',
+      '其余 ' + rest.length + ' 个 · 最近 ' + (near ? near.name : '全部已触发') + ' 差 ' + nd));
+    fw.appendChild(bd);
+    return fw;
+  }
+
+  function paintAll() {
+    $$('[data-mount]').forEach(function (box) {
+      var d = box.getAttribute('data-mount');
+      while (box.firstChild) box.removeChild(box.firstChild);
+      box.appendChild(d === 'C' ? floatC() : floatAB(d));
+    });
+  }
+
+  function metaRow(k, v) {
+    var d = mk('div');
+    d.style.cssText = 'display:flex;justify-content:space-between;padding:8px 0;'
+      + 'border-bottom:1px solid rgba(23,24,26,.08)';
+    d.appendChild(mk('span', null, k));
+    var s = mk('span', null, v);
+    s.style.fontFamily = 'var(--mf)';
+    d.appendChild(s);
+    return d;
+  }
+
+  function noteRow(t) {
+    var d = mk('div', null, t);
+    d.style.cssText = 'padding:8px 0;color:#6C7075';
+    return d;
+  }
+
+  function openRow(id) {
+    var r = null;
+    for (var i = 0; i < ROWS.length; i++) if (ROWS[i].id === id) r = ROWS[i];
+    if (!r) return;
+    var b = bindingOf(r);
+    var other = b.ma === '60'
+      ? (r.t200 != null
+          ? '200 日：' + fmtDev(r.dev200) + '，水位 ' + fmtPct(r.t200)
+          : '200 日：该口径无标定水位')
+      : '60 日：' + fmtDev(r.dev60) + '，水位 ' + fmtPct(r.t60);
+    $('#shName').textContent = r.name;
+    var body = $('#shBody');
+    while (body.firstChild) body.removeChild(body.firstChild);
+    body.appendChild(metaRow('binding 口径', b.ma + ' 日 · ' + fmtDev(b.v)));
+    body.appendChild(metaRow('水位', fmtPct(b.t)));
+    body.appendChild(noteRow(other));
+    body.appendChild(noteRow(hitOf(r) ? '当前已跌破水位' : '当前未跌破水位'));
+    openSheet('row');
+  }
+
+  /* 浮窗自己的两个交互：点顶部收起 / 展开，点行出详情。
+     不接管 data-go / data-sheet，和骨架的事件委托各管一摊。 */
+  document.addEventListener('click', function (e) {
+    var tg = e.target.closest('[data-toggle]');
+    if (tg) { tg.parentNode.classList.toggle('closed'); return; }
+    var row = e.target.closest('[data-row]');
+    if (row) { openRow(row.getAttribute('data-row')); }
+  });
+
+  function navById(id) {
+    for (var i = 0; i < NAV.length; i++) if (NAV[i].id === id) return NAV[i];
+    return null;
+  }
+
+  /* 全部用 DOM 构建，不用 innerHTML：NAV 里的内容以后会被随意改写，别让一个尖括号炸掉整屏 */
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  /* 说明栏只支持 <code> 一种行内标记，够用，也够安全 */
+  function rich(node, text) {
+    String(text).split(/(<code>[\s\S]*?<\/code>)/).forEach(function (part) {
+      var m = part.match(/^<code>([\s\S]*)<\/code>$/);
+      if (m) node.appendChild(el('code', null, m[1]));
+      else if (part) node.appendChild(document.createTextNode(part));
+    });
+    return node;
+  }
+
+  /* ---- 目录 ---- */
+  var groups = {};
+  NAV.forEach(function (n) { (groups[n.group] = groups[n.group] || []).push(n); });
+  var rail = $('#rail');
+  Object.keys(groups).forEach(function (g) {
+    var box = el('div', 'rail-group');
+    box.appendChild(el('h3', null, g));
+    groups[g].forEach(function (n) {
+      var b = el('button', 'ritem');
+      b.dataset.go = n.id;
+      /* 带上状态，截图脚本靠它枚举"同一屏的多个态" */
+      if (n.state) b.dataset.state = n.state;
+      b.appendChild(el('span', 'n', n.no));
+      b.appendChild(document.createTextNode(n.label));
+      box.appendChild(b);
+    });
+    rail.appendChild(box);
+  });
+  var foot = el('div', 'rail-foot');
+  foot.appendChild(el('b', null, '怎么读这份稿'));
+  foot.appendChild(document.createElement('br'));
+  foot.appendChild(document.createTextNode('左边选屏，中间可点，右边是这一屏的判断依据。所有数据为模拟。'));
+  rail.appendChild(foot);
+
+  /* ---- 切换 ---- */
+  function setView(v) {
+    document.body.dataset.view = v;
+    $$('.seg button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === v); });
+    $('#spec').classList.toggle('on', v === 'spec');
+    if (v === 'spec') $$('.ritem').forEach(function (b) { b.classList.remove('on'); });
+    else updateRail();
+  }
+
+  function updateRail() {
+    $$('.ritem').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.go === state.nav);
+    });
+  }
+
+  function renderNotes(id) {
+    var n = NAV.filter(function (x) { return x.id === id; })[0];
+    if (!n) return;
+    var box = $('#notes');
+    box.textContent = '';
+    box.appendChild(el('p', 'no', n.no + ' / ' + String(NAV.length).padStart(2, '0')));
+    box.appendChild(el('h2', null, n.title));
+    box.appendChild(el('p', 'lead', n.lead));
+    n.secs.forEach(function (sec) {
+      var d = el('div', 'nsec');
+      d.appendChild(el('h4', null, sec[0]));
+      var ul = el('ul');
+      sec[1].forEach(function (x) { ul.appendChild(rich(el('li'), x)); });
+      d.appendChild(ul);
+      box.appendChild(d);
+    });
+    var more = el('button', 'more', '看设计规范 →');
+    more.dataset.view = 'spec';
+    box.appendChild(more);
+  }
+
+  /* NAV 条目可以写 scr:'x', state:'y' 让多条目录指向同一屏的不同状态 */
+  function go(id) {
+    var n = navById(id) || { id: id, scr: id, state: '' };
+    var sec = n.scr || n.id;
+    closeSheets();
+    state.nav = n.id;
+    $$('.scr').forEach(function (s) { s.classList.toggle('on', s.dataset.scr === sec); });
+    var on = $('.scr.on');
+    if (on) on.dataset.state = n.state || '';
+    renderNotes(n.id);
+    setView('proto');
+    updateRail();
+  }
+
+  /* ---- 弹层 ---- */
+  function openSheet(name) {
+    var el = $('.sheet-wrap[data-sheet="' + name + '"]');
+    if (el) el.classList.add('on');
+  }
+  function closeSheets() {
+    $$('.sheet-wrap.on').forEach(function (el) { el.classList.remove('on'); });
+  }
+
+  /* ---- 状态拨盘：给需要多态的屏用。按钮写 data-state="recording"，
+         选中的屏的 dataset.state 会被改；CSS 用 .scr[data-state="recording"] 分支 ---- */
+  function setState(v) {
+    var scr = $('.scr.on');
+    if (scr) scr.dataset.state = v;
+    $$('[data-state-btn]').forEach(function (b) { b.classList.toggle('on', b.dataset.stateBtn === v); });
+  }
+
+  /* ---- 事件委托 ---- */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-go],[data-sheet],[data-close],[data-view],[data-fill],[data-state-btn],[data-notes-toggle]');
+    if (!t) return;
+    if (t.dataset.go) return go(t.dataset.go);
+    if (t.dataset.sheet) return openSheet(t.dataset.sheet);
+    if (t.hasAttribute('data-close')) return closeSheets();
+    if (t.dataset.view) return setView(t.dataset.view);
+    if (t.dataset.stateBtn) return setState(t.dataset.stateBtn);
+    if (t.hasAttribute('data-notes-toggle')) {
+      document.body.classList.toggle('notes-open');
+      return fit();
+    }
+    if (t.dataset.fill) {
+      var inp = $('.scr.on .inp');
+      if (inp) { inp.textContent = t.dataset.fill; inp.style.color = 'var(--p-ink)'; }
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSheets(); });
+
+  /* ---- 启动：?scr=detail 直达某屏、?bare=detail 只出画面（截图用）、
+         ?layout=landscape 切横屏版式、?k=0.8 手动指定评审缩放 ---- */
+  var q = new URLSearchParams(location.search);
+  /* 版式默认值读 <meta name="proto-layout">：否则直接双击打开会落回竖屏模板，
+     1440 的画布会被 390 的手机壳裁掉。URL 上的 ?layout= 仍可临时覆盖。 */
+  var metaLayout = document.querySelector('meta[name="proto-layout"]');
+  document.body.dataset.layout = q.get('layout')
+    || (metaLayout && metaLayout.getAttribute('content')) || 'portrait';
+  if (q.get('k')) document.documentElement.style.setProperty('--k', q.get('k'));
+  if (q.get('bare')) document.body.classList.add('bare');
+  /* 展示模式：去掉顶栏/屏签/说明栏，五屏按 1440 宽竖排，整体缩到窗口宽 */
+  if (q.get('show')) {
+    document.body.classList.add('show');
+    var fitShow = function () {
+      var dev = $('.device');
+      if (dev) dev.style.zoom = String(Math.min(1, window.innerWidth / 1440));
+    };
+    fitShow();
+    window.addEventListener('resize', fitShow);
+  }
+  if (q.get('notes') === '1') document.body.classList.add('notes-open');
+  if (document.body.dataset.layout === 'landscape') {
+    var hintEl = $('.hint');
+    if (hintEl) hintEl.textContent = '上面选屏，中间可点';
+  }
+
+  /* 桌面画布自适应：宽高都塞得下取最小，最多 1:1。不自适应就只能固定一个
+     偏保守的比例，一换屏幕就看不清。 */
+  function fit() {
+    if (document.body.dataset.layout !== 'landscape' || document.body.classList.contains('bare')) return;
+    if (q.get('k')) return;
+    var st = $('.stage');
+    if (!st) return;
+    var r = st.getBoundingClientRect();
+    var notesW = document.body.classList.contains('notes-open') ? 352 : 0;
+    var k = Math.min(1, (r.width - 48 - notesW) / 1440, (window.innerHeight - r.top - 28) / 900);
+    document.documentElement.style.setProperty('--k', Math.max(0.4, k).toFixed(3));
+  }
+  window.addEventListener('resize', fit);
+
+  paintAll();
+  go(q.get('scr') || (q.get('bare') || NAV[0].id));
+  if (q.get('state')) {
+    var onScr = $('.scr.on');
+    if (onScr) onScr.dataset.state = q.get('state');
+  }
+  (function paintBrand() {
+    var box = $('#brand');
+    if (!box) return;
+    if (BRAND.logo) {
+      box.textContent = '';
+      var img = document.createElement('img');
+      img.src = BRAND.logo;
+      img.alt = '';
+      box.appendChild(img);
+    } else {
+      box.textContent = BRAND.mark;
+    }
+  })();
+  if (q.get('view') === 'spec') setView('spec');
+  fit();
+  requestAnimationFrame(fit);
+})();
+</script>
+</body>
+</html>

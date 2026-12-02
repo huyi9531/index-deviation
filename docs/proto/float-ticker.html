@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浮窗折叠态 · 轮播原型</title>
+<style>
+  :root {
+    --bg: #0d0f11;
+    --card: rgba(13, 15, 17, .95);
+    --line: rgba(255, 255, 255, .075);
+    --text: #e6e2da;
+    --dim: #8e8a82;
+    --faint: #6e6a62;
+    --up: #de6a5c;
+    --down: #3eb07c;
+    --blue: #4a90d9;
+    --amber: #d8a03e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 48px 32px 80px;
+    background: #171a1d;
+    background-image: radial-gradient(1200px 600px at 70% -10%, #24313a 0%, #171a1d 60%);
+    color: var(--text);
+    font: 14px/1.7 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; letter-spacing: .2px; }
+  h2 { font-size: 14px; font-weight: 600; margin: 44px 0 14px; color: #b9b4aa; }
+  .lede { margin: 0 0 8px; color: var(--dim); font-size: 13px; max-width: 640px; }
+  .note { color: var(--faint); font-size: 12px; margin-top: 10px; }
+  .mono { font-family: Consolas, ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+  /* ── 胶囊本体 ── */
+  .pill {
+    width: 252px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, .62);
+  }
+  .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    flex: 0 0 auto;
+  }
+  .dot.live   { background: var(--blue); }
+  .dot.stale  { background: var(--amber); }
+  .dot.snap   { background: var(--faint); }
+  .dot.loading{ border: 1.5px solid var(--blue); background: transparent; }
+
+  .ticker {
+    position: relative;
+    flex: 1 1 auto;
+    height: 22px;
+    overflow: hidden;
+    min-width: 0;
+  }
+  .tick {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap;
+    opacity: 0;
+    animation: cycle 12s infinite;
+    animation-delay: calc(var(--i) * 3s);
+  }
+  .tick .name {
+    overflow: hidden; text-overflow: ellipsis;
+    font-size: 12px;
+  }
+  .tick .val {
+    font-family: Consolas, ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    flex: 0 0 auto;
+  }
+  .val.down { color: var(--down); }
+  .val.up   { color: var(--up); }
+
+  .time {
+    flex: 0 0 auto;
+    font-family: Consolas, ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .badge { flex: 0 0 auto; font-size: 10px; color: var(--amber); }
+  .badge.snap { color: var(--faint); }
+
+  @keyframes cycle {
+    0%   { opacity: 0; transform: translateY(5px); }
+    2%   { opacity: 1; transform: translateY(0); }
+    23%  { opacity: 1; transform: translateY(0); }
+    25%  { opacity: 0; transform: translateY(-5px); }
+    100% { opacity: 0; transform: translateY(-5px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tick { animation: none; }
+    .tick:first-child { opacity: 1; }
+  }
+
+  /* ── 展示用布局 ── */
+  .stage {
+    padding: 34px 32px;
+    border-radius: 14px;
+    background:
+      linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.25)),
+      #1d2227;
+    border: 1px solid rgba(255,255,255,.06);
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+  }
+  .zoom2 { transform: scale(2); transform-origin: left center; }
+  .zoom2-wrap { height: 80px; overflow: visible; width: fit-content; }
+
+  .grid { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-start; }
+  .case { display: flex; flex-direction: column; gap: 8px; }
+  .case .label { font-size: 11px; color: var(--faint); letter-spacing: .3px; }
+
+  /* 静态帧：三个瞬间并排，用动画延迟冻结（展示用） */
+  .frozen .tick { animation: none; opacity: 0; }
+  .frozen .tick:nth-child(1) { opacity: 1; }
+  .frozen.f2 .tick:nth-child(2) { opacity: 1; }
+  .frozen.f2 .tick:nth-child(1) { opacity: 0; }
+  .frozen.f3 .tick:nth-child(3) { opacity: 1; }
+  .frozen.f3 .tick:nth-child(1) { opacity: 0; }
+
+  .old .ticker { display: flex; align-items: center; font-size: 12px; }
+
+  table { border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 18px 7px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+  th { color: var(--faint); font-weight: 500; font-size: 12px; }
+  td code { font-family: Consolas, monospace; font-size: 12px; color: #cfc9bf; }
+</style>
+</head>
+<body>
+
+<h1>折叠态 · 轮播已触发的指数</h1>
+<p class="lede">
+  把「5 个跌到低位」换成逐个展示：圆点保留数据状态，文字区轮播当前触发的那几个。
+  每 3 秒换一条，切换时 200ms 淡入 + 上移 5px，一圈走完回到第一条。
+</p>
+
+<h2>1x 真实尺寸（动着的）</h2>
+<div class="stage">
+  <div class="pill">
+    <span class="dot live"></span>
+    <div class="ticker">
+      <div class="tick" style="--i:0"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+      <div class="tick" style="--i:1"><span class="name">恒生科技</span><span class="val down">低 23%</span></div>
+      <div class="tick" style="--i:2"><span class="name">中证500</span><span class="val down">低 16%</span></div>
+      <div class="tick" style="--i:3"><span class="name">纳斯达克100</span><span class="val up">高 5%</span></div>
+    </div>
+    <span class="time">20:58</span>
+  </div>
+</div>
+<p class="note">4 条 × 3 秒 = 12 秒一圈。实际条数 = 当前触发数。</p>
+
+<h2>2x 放大（看细节）</h2>
+<div class="stage zoom2-wrap">
+  <div class="pill zoom2">
+    <span class="dot live"></span>
+    <div class="ticker">
+      <div class="tick" style="--i:0"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+      <div class="tick" style="--i:1"><span class="name">恒生科技</span><span class="val down">低 23%</span></div>
+      <div class="tick" style="--i:2"><span class="name">中证500</span><span class="val down">低 16%</span></div>
+      <div class="tick" style="--i:3"><span class="name">纳斯达克100</span><span class="val up">高 5%</span></div>
+    </div>
+    <span class="time">20:58</span>
+  </div>
+</div>
+
+<h2>三个瞬间（冻结帧，看切换前后的样子）</h2>
+<div class="grid">
+  <div class="case">
+    <div class="label">第 1 条</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker frozen">
+          <div class="tick"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+          <div class="tick"><span class="name">恒生科技</span><span class="val down">低 23%</span></div>
+          <div class="tick"><span class="name">中证500</span><span class="val down">低 16%</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+  <div class="case">
+    <div class="label">第 2 条</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker frozen f2">
+          <div class="tick"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+          <div class="tick"><span class="name">恒生科技</span><span class="val down">低 23%</span></div>
+          <div class="tick"><span class="name">中证500</span><span class="val down">低 16%</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+  <div class="case">
+    <div class="label">涨的那条（红）</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker frozen f3">
+          <div class="tick"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+          <div class="tick"><span class="name">恒生科技</span><span class="val down">低 23%</span></div>
+          <div class="tick"><span class="name">纳斯达克100</span><span class="val up">高 5%</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>旧版 vs 新版</h2>
+<div class="grid">
+  <div class="case">
+    <div class="label">旧：只有计数，不知道是哪个</div>
+    <div class="stage">
+      <div class="pill old">
+        <span class="dot live"></span>
+        <div class="ticker">5 个跌到低位</div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+  <div class="case">
+    <div class="label">新：直接看到是哪个、差多少</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker">
+          <div class="tick" style="--i:0"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+          <div class="tick" style="--i:1"><span class="name">恒生科技</span><span class="val down">低 23%</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>边界情况</h2>
+<div class="grid">
+  <div class="case">
+    <div class="label">只有 1 个触发 → 不轮播，静止显示</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker">
+          <div class="tick frozen"><span class="name">沪深300</span><span class="val down">低 11%</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="case">
+    <div class="label">0 个触发 → 一句状态，不轮播</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker">
+          <div class="tick frozen"><span class="name" style="color:var(--dim)">10 个都在均价附近</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="case">
+    <div class="label">长名称（纳斯达克100）不会挤掉数值</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot live"></span>
+        <div class="ticker">
+          <div class="tick frozen"><span class="name">纳斯达克100</span><span class="val up">高 5%</span></div>
+        </div>
+        <span class="time">20:58</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="case">
+    <div class="label">数据过期 → 圆点琥珀 + 文案，轮播照常</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot stale"></span>
+        <div class="ticker">
+          <div class="tick frozen"><span class="name">创业板指</span><span class="val down">低 26%</span></div>
+        </div>
+        <span class="badge">过期</span>
+        <span class="time">09:10</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="case">
+    <div class="label">内置快照 → 灰点 + 日期</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot snap"></span>
+        <div class="ticker">
+          <div class="tick frozen"><span class="name">中证500</span><span class="val down">低 16%</span></div>
+        </div>
+        <span class="badge snap">快照</span>
+        <span class="time">11-28</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="case">
+    <div class="label">正在获取 → 空心点 + 一句话</div>
+    <div class="stage">
+      <div class="pill">
+        <span class="dot loading"></span>
+        <div class="ticker">
+          <div class="tick frozen"><span class="name" style="color:var(--dim)">正在获取…</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>规则</h2>
+<table>
+  <tr><th>项</th><th>取值</th></tr>
+  <tr><td>轮播内容</td><td>只放 <code>actionable</code> 的指数，按 |bindingDev| 降序（与展开列表同序）</td></tr>
+  <tr><td>每条格式</td><td><code>名称 + 低/高 N%</code>，名称 12px 正文色，数值 12px 等宽（低绿 / 高红）</td></tr>
+  <tr><td>停留</td><td>3 秒一条；条数 × 3 秒 = 一圈</td></tr>
+  <tr><td>过渡</td><td>200ms 淡出并上移 5px → 换条 → 200ms 淡入</td></tr>
+  <tr><td>单条</td><td>不轮播，静止</td></tr>
+  <tr><td>零条</td><td><code>10 个都在均价附近</code>，灰色，不轮播</td></tr>
+  <tr><td>时间</td><td>始终右对齐保留 —— 数据新不新，比某一个指数具体多少更重要</td></tr>
+  <tr><td>数据状态</td><td>圆点颜色 + 「过期 / 快照」标签，与轮播互不影响</td></tr>
+  <tr><td>悬停</td><td>暂停轮播（可选，待定）</td></tr>
+</table>
+
+<p class="note">
+  待定：① 是每 3 秒一条、还是 2 秒更快一点；② 悬停是否暂停；
+  ③ 一条都不轮播时（0 触发）要不要仍显示「最近 <名称>」。
+</p>
+
+</body>
+</html>

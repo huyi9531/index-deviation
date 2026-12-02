@@ -20,10 +20,20 @@ namespace IndexFloat
         const int CollapsedHeight = 40;
         const float CornerRadius = 10f;
 
-        float scale = 1f;
-        bool rounded;   // DWM 圆角是否生效（生效就不再用 Region 裁）
+        // 三色三语义，永不重叠（见 float-spec.md 第 3 节）
+        static readonly Color Blue = Color.FromArgb(0x4A, 0x90, 0xD9);   // 系统在工作
+        static readonly Color Amber = Color.FromArgb(0xD8, 0xA0, 0x3E);  // 数据旧了
+        static readonly Color Gray = Color.FromArgb(0x6E, 0x6A, 0x62);   // 无事
+        static readonly Color Down = Color.FromArgb(0x3E, 0xB0, 0x7C);   // 低于均价
+        static readonly Color Up = Color.FromArgb(0xDE, 0x6A, 0x5C);     // 高于均价
+        static readonly Color TextMain = Color.FromArgb(0xE6, 0xE2, 0xDA);
+        static readonly Color TextDim = Color.FromArgb(0x8E, 0x8A, 0x82);
 
-        public FloatForm()
+        readonly AppState state;
+        float scale = 1f;
+        bool rounded;
+
+        public FloatForm(string baseUrl)
         {
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -37,6 +47,14 @@ namespace IndexFloat
                 ControlStyles.UserPaint |
                 ControlStyles.ResizeRedraw,
                 true);
+
+            state = new AppState(baseUrl);
+            state.Changed += delegate
+            {
+                if (IsDisposed) return;
+                try { BeginInvoke(new MethodInvoker(Invalidate)); }
+                catch (Exception) { }
+            };
         }
 
         // 不抢焦点：浮窗一弹就激活，会在打字时把光标夺走。
@@ -70,17 +88,7 @@ namespace IndexFloat
             base.OnShown(e);
             rounded = TryEnableDwmRound();
             Log("shown visible=" + Visible + " rounded=" + rounded + " hwnd=" + Handle + " rect=" + Bounds);
-        }
-
-        internal static void Log(string msg)
-        {
-            try
-            {
-                File.AppendAllText(
-                    Path.Combine(Path.GetTempPath(), "indexfloat.log"),
-                    DateTime.Now.ToString("HH:mm:ss.fff ") + msg + Environment.NewLine);
-            }
-            catch (Exception) { }
+            state.Start();
         }
 
         int Px(float logical) { return (int)Math.Round(logical * scale); }
@@ -111,11 +119,82 @@ namespace IndexFloat
                 g.DrawPath(border, path);
             }
 
-            // 阶段 1 的占位：先确认窗口、圆角、字体都正常，阶段 2 再换成真数据。
-            using (Font f = new Font("Microsoft YaHei UI", 9f))
+            PaintHeader(g);
+        }
+
+        /// <summary>收起态：圆点 + 白话计数 + 时间 + 数据状态。</summary>
+        void PaintHeader(Graphics g)
+        {
+            int cy = Height / 2;
+            int left = Px(12);
+            int dot = Px(6);
+            bool loading = state.IsLoading;
+            string badge = state.SourceBadge;
+            FloatSnapshot snap = state.Last;
+
+            Color dotColor;
+            bool hollow = false;
+            if (loading) { dotColor = Blue; hollow = true; }
+            else if (badge == "快照") dotColor = Gray;
+            else if (badge == "过期") dotColor = Amber;
+            else dotColor = Blue;
+
+            Rectangle dotRect = new Rectangle(left, cy - dot / 2, dot, dot);
+            using (SolidBrush b = new SolidBrush(dotColor))
+            using (Pen p = new Pen(dotColor, Math.Max(1f, Px(1f))))
             {
-                g.DrawString("正在获取…", f, Brushes.White, Px(24), Px(11));
+                if (hollow) g.DrawEllipse(p, dotRect);
+                else g.FillEllipse(b, dotRect);
             }
+
+            string text = loading ? "正在获取…" : Headline(snap);
+            using (Font f = new Font("Microsoft YaHei UI", 9f))
+            using (SolidBrush b = new SolidBrush(loading ? TextDim : TextMain))
+            {
+                g.DrawString(text, f, b, left + dot + Px(8), cy - f.Height / 2f);
+            }
+
+            if (loading || snap == null) return;
+
+            // 右侧：时间（等宽）+ 状态标签。快照态显示日期，因为它可能差好几天。
+            string time = badge == "快照" ? Fmt.MonthDay(snap.FetchedAtUtc) : Fmt.Hhmm(snap.FetchedAtUtc);
+            using (Font tf = new Font("Consolas", 9f))
+            using (SolidBrush tb = new SolidBrush(TextDim))
+            {
+                SizeF tsz = g.MeasureString(time, tf);
+                float tx = Width - Px(12) - tsz.Width;
+                g.DrawString(time, tf, tb, tx, cy - tsz.Height / 2f);
+
+                if (badge != null)
+                {
+                    using (Font bf = new Font("Microsoft YaHei UI", 8f))
+                    using (SolidBrush bb = new SolidBrush(badge == "快照" ? Gray : Amber))
+                    {
+                        SizeF bsz = g.MeasureString(badge, bf);
+                        g.DrawString(badge, bf, bb, tx - Px(6) - bsz.Width, cy - bsz.Height / 2f);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// 头部的白话计数。涨跌分开数：双向之后只说「跌到低位」会漏掉涨的那一侧。
+        /// 两种同时存在时用「3 跌 2 涨」，252px 放得下。
+        /// </summary>
+        static string Headline(FloatSnapshot s)
+        {
+            if (s == null || s.Rows == null) return "";
+            int down = 0, up = 0;
+            foreach (IndexRow r in s.Rows)
+            {
+                if (!r.Actionable) continue;
+                if (r.TriggeredSide == "up") up++;
+                else down++;
+            }
+            if (down > 0 && up > 0) return down + " 跌 " + up + " 涨";
+            if (up > 0) return up + " 个涨到高位";
+            if (down > 0) return down + " 个跌到低位";
+            return "全在均价附近";
         }
 
         // ── 圆角 ───────────────────────────────────────────────────────────
@@ -126,10 +205,6 @@ namespace IndexFloat
         const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         const int DWMWCP_ROUND = 2;
 
-        /// <summary>
-        /// Win11 让 DWM 自己裁圆角（边缘抗锯齿、跟系统主题一致）。
-        /// Win10 没有这个属性，返回非 0，调用方退回 Region 裁剪。
-        /// </summary>
         bool TryEnableDwmRound()
         {
             try
@@ -158,6 +233,19 @@ namespace IndexFloat
             path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
             path.CloseFigure();
             return path;
+        }
+
+        // ── 日志 ───────────────────────────────────────────────────────────
+
+        internal static void Log(string msg)
+        {
+            try
+            {
+                File.AppendAllText(
+                    Path.Combine(Path.GetTempPath(), "indexfloat.log"),
+                    DateTime.Now.ToString("HH:mm:ss.fff ") + msg + Environment.NewLine);
+            }
+            catch (Exception) { }
         }
     }
 }

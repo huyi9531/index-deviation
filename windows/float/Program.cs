@@ -36,7 +36,15 @@ namespace IndexFloat
                 Dpi.Enable();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new FloatForm());
+
+                // --base= 指向本地 preview 时能在部署前验证新字段。
+                string baseUrl = ApiClient.DefaultBase;
+                foreach (string a in args)
+                {
+                    if (a.StartsWith("--base=", StringComparison.Ordinal))
+                        baseUrl = a.Substring("--base=".Length);
+                }
+                Application.Run(new FloatForm(baseUrl));
             }
         }
 

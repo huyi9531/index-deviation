@@ -43,6 +43,18 @@ namespace IndexFloat
         // 详情卡：点了哪一行（-1 = 不显示）
         int detailIndex = -1;
 
+        // 全屏检测：每 5 秒问一次系统「现在有没有全屏程序」
+        Timer fsTimer;
+
+        // 字体缓存：OnPaint 里每次 new Font 会让 GC 每秒产生几十个对象，
+        // 常驻程序跑一天就是几万次分配。字体大小不随窗口尺寸变，建一次就够。
+        Font fName;    // 9pt 中文正文
+        Font fMono;    // 9pt 等宽数字
+        Font fSmall;   // 8pt
+        Font fTiny;    // 7.5pt
+        Font fTitle;   // 10.5pt
+        Font fLink;    // 8.5pt
+
         // 拖动：区分「点一下」和「按住拖」，阈值 3 逻辑像素
         bool dragging;
         bool dragMoved;
@@ -125,6 +137,13 @@ namespace IndexFloat
             {
                 scale = g.DpiX / 96f;
             }
+            fName = new Font("Microsoft YaHei UI", 9f);
+            fMono = new Font("Consolas", 9f);
+            fSmall = new Font("Microsoft YaHei UI", 8f);
+            fTiny = new Font("Microsoft YaHei UI", 7.5f);
+            fTitle = new Font("Microsoft YaHei UI", 10.5f);
+            fLink = new Font("Microsoft YaHei UI", 8.5f);
+
             ApplySize();
             MoveToCorner();
             LoadPosition();
@@ -137,6 +156,11 @@ namespace IndexFloat
             rounded = TryEnableDwmRound();
             Log("shown visible=" + Visible + " rounded=" + rounded + " hwnd=" + Handle + " rect=" + Bounds);
             state.Start();
+
+            fsTimer = new Timer();
+            fsTimer.Interval = 5000;
+            fsTimer.Tick += delegate { CheckFullScreen(); };
+            fsTimer.Start();
         }
 
         int Px(float logical) { return (int)Math.Round(logical * scale); }
@@ -290,7 +314,7 @@ namespace IndexFloat
             }
 
             string text = loading ? "正在获取…" : Headline(snap);
-            using (Font f = new Font("Microsoft YaHei UI", 9f))
+            Font f = fName;
             using (SolidBrush b = new SolidBrush(loading ? TextDim : TextMain))
             {
                 g.DrawString(text, f, b, left + dot + Px(8), cy - f.Height / 2f);
@@ -300,7 +324,7 @@ namespace IndexFloat
 
             // 右侧：时间（等宽）+ 状态标签。快照态显示日期，因为它可能差好几天。
             string time = badge == "快照" ? Fmt.MonthDay(snap.FetchedAtUtc) : Fmt.Hhmm(snap.FetchedAtUtc);
-            using (Font tf = new Font("Consolas", 9f))
+            Font tf = fMono;
             using (SolidBrush tb = new SolidBrush(TextDim))
             {
                 SizeF tsz = g.MeasureString(time, tf);
@@ -309,7 +333,7 @@ namespace IndexFloat
 
                 if (badge != null)
                 {
-                    using (Font bf = new Font("Microsoft YaHei UI", 8f))
+                    Font bf = fSmall;
                     using (SolidBrush bb = new SolidBrush(badge == "快照" ? Gray : Amber))
                     {
                         SizeF bsz = g.MeasureString(badge, bf);
@@ -351,7 +375,7 @@ namespace IndexFloat
             }
 
             string note = state.SourceBadge == null ? "仅供参考" : "数字可能已过期　仅供参考";
-            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            Font f = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
                 g.DrawString(note, f, b, Px(12), Height - Px(18));
@@ -374,26 +398,26 @@ namespace IndexFloat
                 }
             }
 
-            using (Font f = new Font("Microsoft YaHei UI", 9f))
+            Font f = fName;
             using (SolidBrush b = new SolidBrush(TextMain))
             {
                 g.DrawString(r.Name, f, b, Px(12), cy - f.Height / 2f);
             }
 
             string label = Fmt.MaLabel(r.Binding);
-            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            Font fLabel = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
-                SizeF sz = g.MeasureString(label, f);
-                g.DrawString(label, f, b, Width - Px(76) - sz.Width, cy - sz.Height / 2f);
+                SizeF sz = g.MeasureString(label, fLabel);
+                g.DrawString(label, fLabel, b, Width - Px(76) - sz.Width, cy - sz.Height / 2f);
             }
 
             string val = Fmt.DevPct(r.BindDev);
-            using (Font f = new Font("Consolas", 9f))
+            Font fVal = fMono;
             using (SolidBrush b = new SolidBrush(DevColor(r)))
             {
-                SizeF sz = g.MeasureString(val, f);
-                g.DrawString(val, f, b, Width - Px(12) - sz.Width, cy - sz.Height / 2f);
+                SizeF sz = g.MeasureString(val, fVal);
+                g.DrawString(val, fVal, b, Width - Px(12) - sz.Width, cy - sz.Height / 2f);
             }
         }
 
@@ -439,7 +463,7 @@ namespace IndexFloat
             int x = c.X + Px(14);
             int y = c.Y + Px(12);
 
-            using (Font f = new Font("Microsoft YaHei UI", 10.5f))
+            Font f = fTitle;
             using (SolidBrush b = new SolidBrush(TextMain))
             {
                 g.DrawString(r.Name, f, b, x, y);
@@ -461,29 +485,29 @@ namespace IndexFloat
             DrawKV(g, x, y, "1 年", Fmt.DevPct(r.Dev200), r.Dev200 < 0 ? Down : Up);
             y += Px(24);
 
-            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            Font fNote = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
-                string note = "这条按" + Fmt.MaLabel(r.Binding) + "算。";
-                g.DrawString(note, f, b, x, y);
+                string note = "这条按 " + Fmt.MaLabel(r.Binding) + " 算。";
+                g.DrawString(note, fNote, b, x, y);
             }
 
             Rectangle link = DetailLinkRect();
-            using (Font f = new Font("Microsoft YaHei UI", 8.5f))
+            Font fLinkTxt = fLink;
             using (SolidBrush b = new SolidBrush(Blue))
             {
-                g.DrawString("在浏览器打开详情", f, b, link.X + Px(14), link.Y + Px(6));
+                g.DrawString("在浏览器打开详情", fLinkTxt, b, link.X + Px(14), link.Y + Px(6));
             }
         }
 
         void DrawKV(Graphics g, int x, int y, string key, string val, Color valColor)
         {
-            using (Font fk = new Font("Microsoft YaHei UI", 8f))
+            Font fk = fSmall;
             using (SolidBrush bk = new SolidBrush(TextDim))
             {
                 g.DrawString(key, fk, bk, x, y);
             }
-            using (Font fv = new Font("Microsoft YaHei UI", 9f))
+            Font fv = fName;
             using (SolidBrush bv = new SolidBrush(valColor))
             {
                 g.DrawString(val, fv, bv, x + Px(84), y);
@@ -563,6 +587,43 @@ namespace IndexFloat
             }
         }
 
+        // ── 全屏检测 ───────────────────────────────────────────────────────
+
+        [DllImport("shell32.dll")]
+        static extern int SHQueryUserNotificationState(out int state);
+
+        /// <summary>
+        /// 全屏视频 / 游戏 / 演示时自动让开，退出全屏 5 秒内回来。
+        ///
+        /// 用 SHQueryUserNotificationState 而不是 hook 窗口事件：它一行调用就能覆盖
+        /// 「D3D 全屏」和「无边框全屏」两种，后者靠窗口尺寸判断根本判不出来。
+        /// 返回值：2 = 全屏应用占用，3 = D3D 全屏，4 = 演示模式。
+        /// </summary>
+        void CheckFullScreen()
+        {
+            try
+            {
+                int state;
+                if (SHQueryUserNotificationState(out state) != 0) return;
+                bool fullScreen = state == 2 || state == 3 || state == 4;
+
+                if (fullScreen && Visible)
+                {
+                    Hide();
+                    Log("hidden: fullscreen detected (state=" + state + ")");
+                }
+                else if (!fullScreen && !Visible)
+                {
+                    Show();
+                    Log("shown again: fullscreen ended");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("fullscreen check failed: " + ex.Message);
+            }
+        }
+
         // ── 圆角 ───────────────────────────────────────────────────────────
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
@@ -599,6 +660,18 @@ namespace IndexFloat
             path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
             path.CloseFigure();
             return path;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                Font[] fonts = new Font[] { fName, fMono, fSmall, fTiny, fTitle, fLink };
+                foreach (Font f in fonts) if (f != null) f.Dispose();
+                if (fsTimer != null) fsTimer.Dispose();
+                if (menu != null) menu.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         // ── 日志 ───────────────────────────────────────────────────────────

@@ -456,6 +456,53 @@ const INDEX_NAMES = [
 }
 
 /**
+ * 交叉断言（binding）：`/api/all` 的 `binding` 字段必须与 `flags` 一致。
+ *
+ * 这个字段是给 Windows 浮窗用的 —— 客户端据此决定每行写「3 月均价」还是「1 年均价」，
+ * **不允许客户端自己再选一遍**。它必须与页面水位格同源（stats.ts 的 actionBinding）。
+ *
+ * 判据只比「哪一侧」，不比具体数值，所以与当天涨跌无关：
+ *   有任一 flag 触发 → binding 必须指向一个**已触发**的口径；
+ *   都没触发         → binding 必须指向离阈值**最近**的口径（并列时任一侧都算对）。
+ */
+{
+  const allJson = await (await fetch(`${B}/api/all`)).json()
+  const problems = []
+  const sideOf = (k) => (k === 'dev60' || k === 'up60' ? 'dev60' : 'dev200')
+  for (const s of allJson.indices) {
+    if (!Array.isArray(s.flags)) {
+      problems.push(`${s.name} 缺 flags`)
+      continue
+    }
+    const cands = s.flags.filter((f) => f.threshold !== null && f.threshold !== undefined)
+    if (cands.length === 0) {
+      if (s.binding !== null && s.binding !== undefined) problems.push(`${s.name} 无任何水位却给了 binding=${s.binding}`)
+      continue
+    }
+    const hit = cands.filter((f) => f.triggered)
+    const okSides = new Set()
+    if (hit.length > 0) {
+      for (const f of hit) okSides.add(sideOf(f.key))
+    } else {
+      const gaps = cands.map((f) => Math.abs(f.value - f.threshold))
+      const minGap = Math.min.apply(null, gaps)
+      for (const f of cands) if (Math.abs(f.value - f.threshold) === minGap) okSides.add(sideOf(f.key))
+    }
+    if (!okSides.has(s.binding)) {
+      problems.push(`${s.name} binding=${s.binding} 但按 flags 应为 ${Array.from(okSides).join(' 或 ')}`)
+    }
+  }
+  const ok = problems.length === 0
+  if (!ok) bad++
+  console.log(
+    (ok ? 'OK  ' : 'FAIL') +
+      ' ' +
+      'binding 与 flags 同源'.padEnd(14) +
+      (ok ? ` ${allJson.indices.length} 个指数的 binding 都能由 flags 推出` : ' ' + problems.join('；')),
+  )
+}
+
+/**
  * 交叉断言（时区口径）：页面上的抓取时刻必须是**北京时间**（= 页面自己载荷里的 fetchedAt + 8h）。
  *
  * 为什么值得钉：`fmtDateTime` 曾用「运行时本地时区」取小时 —— Worker 上是 UTC，

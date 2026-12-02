@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { INDICES, actionOf, indexById } from './registry'
 import { buildDashboard, buildOverviewRow, buildStats, extremesFor } from './queries'
 import { buildSeries } from './series'
-import { waterTriggered } from './stats'
+import { actionBinding, triggeredSideOf, waterTriggered } from './stats'
 import type { ComputedSeries, DataMeta, EraId, MaKey, OverviewPayload, RangeId } from './types'
 
 const INDEX = z.string().min(1).max(32)
@@ -72,7 +72,7 @@ interface Bundle {
 //      做并集 —— 结构没变但**算出来的值变了**（实测 sp500 缺 20260922 时 MA60 错位、
 //      dev60 差 0.075pp）。缓存 key 不含 base 的内容，不递增的话热 isolate 里
 //      被钉住的旧序列会继续被返回（本地 dev 冷启动看不出来，线上复核才暴露）。
-const CACHE_VERSION = 17
+const CACHE_VERSION = 18
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 
@@ -210,6 +210,7 @@ export async function alertState(indexId: string) {
   const i = series.dates.length - 1
   const dev60 = series.dev60[i]
   const dev200 = series.dev200[i]
+  const bind = actionBinding(dev60, dev200, action)
 
   const flags = [
     {
@@ -270,6 +271,12 @@ export async function alertState(indexId: string) {
     flags,
     // 与页面「触发关注」同源同义（stats.ts 的 waterTriggered），不再是另一套判定
     actionable: waterTriggered(dev60, dev200, action),
+    // 浮窗用的双向 binding：该用哪条均线表述「离极端有多远」。
+    // 客户端零判定 —— 选哪条均线的规则只在 stats.ts 一处（actionBinding）。
+    binding: bind === null ? null : bind.side,
+    bindingDev: bind === null ? null : round(bind.dev),
+    // down = 跌到低位，up = 涨到高位，null = 未触发
+    triggeredSide: triggeredSideOf(dev60, dev200, action),
   }
 }
 

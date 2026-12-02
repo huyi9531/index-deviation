@@ -479,6 +479,91 @@ export function bindingLevel(
   return sides.reduce((a, b) => (Math.abs(b.move) < Math.abs(a.move) ? b : a))
 }
 
+/**
+ * 双向 binding：该用哪一条均线来表述「现在离极端有多远」。
+ *
+ * `bindingLevel()` 只认下跌侧（入参是两条「还需跌 %」），而浮窗要同时报涨和跌。
+ * 与其让客户端按 `flags` 自己选一遍（那会造出第二套判定，站点为同类问题返工过），
+ * 不如在服务端就把它算好一并下发。
+ *
+ * 与 `bindingLevel()` 的对应关系（下跌侧两个水位都标定时两者一致）：
+ *   ① 已触发的优先；多条触发时取**越过阈值最深**的那条，并列优先 200 日；
+ *   ② 都未触发时取离阈值**最近**的那条（`|dev − level|` 最小）；
+ *   ③ 一个水位都没标定 → null，由渲染层写「无水位」，不编数字。
+ *
+ * 为什么用 `|dev − level|` 而不是 `priceMoveTo` 的价格差：后者是 `e^x` 变换，
+ * 单调但与 dev 距离同序，比较结果等价；而 dev 距离不用再处理正负号。
+ */
+export interface ActionBinding {
+  side: 'dev60' | 'dev200'
+  /** down = 跌到低位，up = 涨到高位 */
+  dir: 'down' | 'up'
+  /** binding 那条的偏离度（浮窗行里要显示的就是它） */
+  dev: number
+  /** 该侧的标定阈值 */
+  level: number
+  triggered: boolean
+}
+
+export function actionBinding(
+  dev60: number,
+  dev200: number,
+  action: {
+    dev60: number | null
+    dev200: number | null
+    up60?: number | null
+    up200?: number | null
+  },
+): ActionBinding | null {
+  const cands: ActionBinding[] = []
+  if (action.dev60 !== null)
+    cands.push({ side: 'dev60', dir: 'down', dev: dev60, level: action.dev60, triggered: dev60 <= action.dev60 })
+  if (action.dev200 !== null)
+    cands.push({ side: 'dev200', dir: 'down', dev: dev200, level: action.dev200, triggered: dev200 <= action.dev200 })
+  if (action.up60 != null)
+    cands.push({ side: 'dev60', dir: 'up', dev: dev60, level: action.up60, triggered: dev60 >= action.up60 })
+  if (action.up200 != null)
+    cands.push({ side: 'dev200', dir: 'up', dev: dev200, level: action.up200, triggered: dev200 >= action.up200 })
+  if (cands.length === 0) return null
+
+  const depth = (c: ActionBinding) => (c.dir === 'down' ? c.level - c.dev : c.dev - c.level)
+  const hit = cands.filter((c) => c.triggered)
+  if (hit.length > 0) {
+    let best = hit[0]
+    for (const c of hit) {
+      const d = depth(c) - depth(best)
+      if (d > 0 || (d === 0 && c.side === 'dev200')) best = c
+    }
+    return best
+  }
+
+  const gap = (c: ActionBinding) => Math.abs(c.dev - c.level)
+  let near = cands[0]
+  for (const c of cands) if (gap(c) < gap(near)) near = c
+  return near
+}
+
+/**
+ * 触发的是哪一侧（详情页文案、浮窗详情卡用）。
+ * 两侧同时触发的极端情况报 down：下跌侧的实测证据一直更强。
+ */
+export function triggeredSideOf(
+  dev60: number,
+  dev200: number,
+  action: {
+    dev60: number | null
+    dev200: number | null
+    up60?: number | null
+    up200?: number | null
+  },
+): 'down' | 'up' | null {
+  const below = (v: number, l: number | null) => l !== null && v <= l
+  const above = (v: number, l: number | null | undefined) => l != null && v >= l
+  if (below(dev60, action.dev60) || below(dev200, action.dev200)) return 'down'
+  if (above(dev60, action.up60) || above(dev200, action.up200)) return 'up'
+  return null
+}
+
 /** 当前状态 + 信号判定。action 为该指数的行动水位（实测标定），可为 null 表示无水位 */
 export function currentStatus(
   s: ComputedSeries,

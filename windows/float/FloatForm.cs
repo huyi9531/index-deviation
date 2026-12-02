@@ -40,6 +40,17 @@ namespace IndexFloat
         bool rounded;
         bool expanded;
 
+        // 折叠态轮播：只轮「已触发」的几行。
+        // 3 秒一条 + 200ms 交叉淡化；悬停暂停；0/1 条不轮播。
+        const float TickDwellMs = 3000f;
+        const float TickFadeMs = 200f;
+        Timer tickTimer;
+        List<IndexRow> triggeredCache;
+        int tickIndex;
+        int tickPrev = -1;
+        float tickElapsedMs;
+        bool hovering;
+
         // 详情卡：点了哪一行（-1 = 不显示）
         int detailIndex = -1;
 
@@ -80,7 +91,18 @@ namespace IndexFloat
             state.Changed += delegate
             {
                 if (IsDisposed) return;
-                try { BeginInvoke(new MethodInvoker(Invalidate)); }
+                try
+                {
+                    BeginInvoke(new MethodInvoker(delegate
+                    {
+                        // 数据变了：轮播列表重建，从头开始，避免索引越界
+                        triggeredCache = null;
+                        tickIndex = 0;
+                        tickPrev = -1;
+                        tickElapsedMs = 0;
+                        Invalidate();
+                    }));
+                }
                 catch (Exception) { }
             };
 
@@ -161,6 +183,11 @@ namespace IndexFloat
             fsTimer.Interval = 5000;
             fsTimer.Tick += delegate { CheckFullScreen(); };
             fsTimer.Start();
+
+            tickTimer = new Timer();
+            tickTimer.Interval = 50;
+            tickTimer.Tick += delegate { OnTickTimer(); };
+            tickTimer.Start();
         }
 
         int Px(float logical) { return (int)Math.Round(logical * scale); }
@@ -203,6 +230,62 @@ namespace IndexFloat
         }
 
         // ── 鼠标：点击 / 拖动 ──────────────────────────────────────────────
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            hovering = true;
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            hovering = false;
+        }
+
+        void OnTickTimer()
+        {
+            // 展开时显示的是完整列表，折叠态的轮播没有意义；悬停时停住当前条
+            if (expanded || hovering) return;
+            List<IndexRow> hits = TriggeredRows();
+            if (hits.Count < 2) return;
+
+            tickElapsedMs += tickTimer.Interval;
+            // 停留 + 淡出 200ms + 淡入 200ms
+            float span = TickDwellMs + TickFadeMs * 2f;
+            if (tickElapsedMs >= span)
+            {
+                tickElapsedMs -= span;
+                tickPrev = tickIndex;
+                tickIndex = (tickIndex + 1) % hits.Count;
+            }
+            if (tickIndex >= hits.Count) tickIndex = 0;
+            Invalidate();
+        }
+
+        List<IndexRow> TriggeredRows()
+        {
+            if (triggeredCache != null) return triggeredCache;
+            triggeredCache = new List<IndexRow>();
+            if (state.Last != null && state.Last.Rows != null)
+            {
+                foreach (IndexRow r in state.Last.Rows)
+                    if (r.Actionable) triggeredCache.Add(r);
+            }
+            return triggeredCache;
+        }
+
+        /// <summary>
+        /// 双击底部脚注收起 —— 展开后鼠标停在底部，不用再移回头部点一下。
+        /// 单击底部不响应，避免误触；展开态的单击已经分给「点行看详情」。
+        /// </summary>
+        protected override void OnDoubleClick(EventArgs e)
+        {
+            base.OnDoubleClick(e);
+            if (!expanded) return;
+            Point p = PointToClient(Cursor.Position);
+            if (p.Y >= Height - Px(FooterHeight)) ToggleExpanded();
+        }
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
@@ -320,35 +403,119 @@ namespace IndexFloat
                 else g.FillEllipse(b, dotRect);
             }
 
-            string text = loading
-                ? (state.FailStreak > 0 ? "暂时连不上" : "正在获取…")
-                : Headline(snap);
-            Font f = fName;
-            using (SolidBrush b = new SolidBrush(loading ? TextDim : TextMain))
-            {
-                g.DrawString(text, f, b, left + dot + Px(8), cy - f.Height / 2f);
-            }
+            int textX = left + dot + Px(8);
+            int textRight = Width - Px(12);
 
-            if (loading || snap == null) return;
-
-            // 右侧：时间（等宽）+ 状态标签。快照态显示日期，因为它可能差好几天。
-            string time = badge == "快照" ? Fmt.MonthDay(snap.FetchedAtUtc) : Fmt.Hhmm(snap.FetchedAtUtc);
-            Font tf = fMono;
-            using (SolidBrush tb = new SolidBrush(TextDim))
+            // 右侧先画（时间 + 状态标签），好算出左侧轮播的可用宽度
+            if (!loading && snap != null)
             {
-                SizeF tsz = g.MeasureString(time, tf);
-                float tx = Width - Px(12) - tsz.Width;
-                g.DrawString(time, tf, tb, tx, cy - tsz.Height / 2f);
+                string time = badge == "快照" ? Fmt.MonthDay(snap.FetchedAtUtc) : Fmt.Hhmm(snap.FetchedAtUtc);
+                SizeF tsz = g.MeasureString(time, fMono);
+                float tx = textRight - tsz.Width;
+                using (SolidBrush tb = new SolidBrush(TextDim))
+                {
+                    g.DrawString(time, fMono, tb, tx, cy - tsz.Height / 2f);
+                }
+                textRight = (int)(tx - Px(8));
 
                 if (badge != null)
                 {
-                    Font bf = fSmall;
+                    SizeF bsz = g.MeasureString(badge, fSmall);
+                    float bx = tx - Px(6) - bsz.Width;
                     using (SolidBrush bb = new SolidBrush(badge == "快照" ? Gray : Amber))
                     {
-                        SizeF bsz = g.MeasureString(badge, bf);
-                        g.DrawString(badge, bf, bb, tx - Px(6) - bsz.Width, cy - bsz.Height / 2f);
+                        g.DrawString(badge, fSmall, bb, bx, cy - bsz.Height / 2f);
                     }
+                    textRight = (int)(bx - Px(8));
                 }
+            }
+
+            if (loading)
+            {
+                string text = state.FailStreak > 0 ? "暂时连不上" : "正在获取…";
+                using (SolidBrush b = new SolidBrush(TextDim))
+                {
+                    g.DrawString(text, fName, b, textX, cy - fName.Height / 2f);
+                }
+                return;
+            }
+
+            if (snap == null || snap.Rows == null) return;
+
+            // 展开态：列表就在下面，头部只给总数（轮播在这里是重复信息，还会把时间挤掉）
+            if (expanded)
+            {
+                using (SolidBrush b = new SolidBrush(TextMain))
+                {
+                    g.DrawString(Headline(snap), fName, b, textX, cy - fName.Height / 2f);
+                }
+                return;
+            }
+
+            List<IndexRow> hits = TriggeredRows();
+            if (hits.Count == 0)
+            {
+                string text = snap.Rows.Count + " 个都在均价附近";
+                using (SolidBrush b = new SolidBrush(TextDim))
+                {
+                    g.DrawString(text, fName, b, textX, cy - fName.Height / 2f);
+                }
+                return;
+            }
+
+            if (hits.Count == 1)
+            {
+                DrawTick(g, hits[0], 1f, textX, textRight, cy, 0f);
+                return;
+            }
+
+            // 串行切换：先 200ms 旧条淡出上移，再 200ms 新条从下淡入。
+            // 不能交叉 —— 两条同时画在同一位置，字会叠成一团糊影。
+            int cur = tickIndex < hits.Count ? tickIndex : 0;
+            float ep = tickElapsedMs;
+            if (ep < TickFadeMs && tickPrev >= 0 && tickPrev < hits.Count)
+            {
+                float o = 1f - ep / TickFadeMs;
+                DrawTick(g, hits[tickPrev], o, textX, textRight, cy, -(1f - o) * Px(5));
+            }
+            else
+            {
+                float t = Math.Max(0f, Math.Min(1f, (ep - TickFadeMs) / TickFadeMs));
+                DrawTick(g, hits[cur], t, textX, textRight, cy, (1f - t) * Px(5));
+            }
+        }
+
+        /// <summary>
+        /// 画一条轮播：名称（可省略号截断）+ 数值（永不被挤掉）。
+        /// 淡化时同时上移 5px，看起来像「旧的往上走、新的从下面来」。
+        /// </summary>
+        void DrawTick(Graphics g, IndexRow r, float opacity, int x, int right, int cy, float dy)
+        {
+            if (opacity <= 0.01f) return;
+            int alpha = (int)(255 * Math.Min(1f, opacity));
+
+            string val = Fmt.DevPct(r.BindDev);
+            SizeF vsz = g.MeasureString(val, fMono);
+            float valX = right - vsz.Width;
+            float nameWidth = valX - Px(6) - x;
+            if (nameWidth <= Px(18)) return;
+
+            using (StringFormat fmt = new StringFormat(StringFormatFlags.NoWrap))
+            {
+                fmt.Trimming = StringTrimming.EllipsisCharacter;
+                using (SolidBrush nb = new SolidBrush(Color.FromArgb(alpha, TextMain)))
+                {
+                    g.DrawString(
+                        r.Name, fName, nb,
+                        new RectangleF(x, cy - fName.Height / 2f + dy, nameWidth, fName.Height),
+                        fmt);
+                }
+            }
+
+            Color vc = r.BindDev < 0 ? Down : Up;
+            using (SolidBrush vb = new SolidBrush(Color.FromArgb(alpha, vc)))
+            {
+                g.DrawString(val, fMono, vb, valX, cy - vsz.Height / 2f + dy);
             }
         }
 
@@ -383,11 +550,16 @@ namespace IndexFloat
                 PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH);
             }
 
-            string note = state.SourceBadge == null ? "仅供参考" : "数字可能已过期　仅供参考";
+            // 左边品牌（过期时换成「可能已过期」），右边「仅供参考」右对齐贴到边
+            string left = state.SourceBadge == null ? "指数偏离监控 by AI指挥家" : "数字可能已过期";
+            string right = "仅供参考";
             Font f = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
-                g.DrawString(note, f, b, Px(12), Height - Px(18));
+                float y = Height - Px(18);
+                g.DrawString(left, f, b, Px(12), y);
+                SizeF sz = g.MeasureString(right, f);
+                g.DrawString(right, f, b, Width - Px(12) - sz.Width, y);
             }
         }
 
@@ -614,7 +786,10 @@ namespace IndexFloat
             {
                 int state;
                 if (SHQueryUserNotificationState(out state) != 0) return;
-                bool fullScreen = state == 2 || state == 3 || state == 4;
+                // 只认 3（D3D 全屏）和 4（演示模式）。
+                // 2 = QUNS_BUSY 不能要：窗口最大化、系统「忙」时也会返回 2，
+                // 实测会导致浮窗每 5 秒隐藏/显示来回闪。
+                bool fullScreen = state == 3 || state == 4;
 
                 if (fullScreen && Visible)
                 {

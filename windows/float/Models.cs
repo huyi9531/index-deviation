@@ -74,10 +74,14 @@ namespace IndexFloat
             return Pct(PctFromDev(dev));
         }
 
-        /// <summary>均线口径的白话名。</summary>
+        /// <summary>
+        /// 均线口径的名字。用「60 日 / 200 日」而不是「3 月 / 1 年」：
+        /// 交易日 60 天≈3 个月、200 天≈1 年，但指数每年交易日数会变，
+        /// 写日数才是数据里真正用的那个值。
+        /// </summary>
         public static string MaLabel(string binding)
         {
-            return binding == "dev60" ? "3月均价" : "1年均价";
+            return binding == "dev60" ? "60日均价" : "200日均价";
         }
 
         public static string Hhmm(DateTime utc)

@@ -23,13 +23,34 @@ namespace IndexFloat
 
         public string BaseUrl { get { return baseUrl; } }
 
-        public Task<string> FetchRawAsync()
+        /// <summary>
+        /// 拉一次原始 JSON，硬超时 15 秒。
+        ///
+        /// `WebClient` 的 `WebRequest.Timeout` **只对同步方法生效** —— 对
+        /// `DownloadStringTaskAsync` 完全没用：实测线上响应慢时，配置了 15 秒超时，
+        /// 实际挂了 85 秒才返回，`Loading` 态就那么一直转着。
+        /// 所以要用 Task.WhenAny 手工兜底，超时就 CancelAsync 掉。
+        /// </summary>
+        public async Task<string> FetchRawAsync()
         {
-            using (TimeoutWebClient wc = new TimeoutWebClient(15000))
+            const int timeoutMs = 15000;
+            TimeoutWebClient wc = new TimeoutWebClient(timeoutMs);
+            try
             {
                 wc.Encoding = System.Text.Encoding.UTF8;
                 wc.Headers[HttpRequestHeader.Accept] = "application/json";
-                return wc.DownloadStringTaskAsync(baseUrl + "/api/all");
+                Task<string> task = wc.DownloadStringTaskAsync(baseUrl + "/api/all");
+                Task done = await Task.WhenAny(task, Task.Delay(timeoutMs));
+                if (done != task)
+                {
+                    try { wc.CancelAsync(); } catch (Exception) { }
+                    throw new TimeoutException("请求超过 " + (timeoutMs / 1000) + " 秒未返回");
+                }
+                return await task;
+            }
+            finally
+            {
+                try { wc.Dispose(); } catch (Exception) { }
             }
         }
 

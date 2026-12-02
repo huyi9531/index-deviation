@@ -34,3 +34,5 @@ docs/proto/shots
 windows/float/*.exe
 windows/float/shot-*.png
 windows/float/*.pdb
+windows/float/logo-gauge-*.png
+windows/float/icon-from-exe.png

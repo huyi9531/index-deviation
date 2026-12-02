@@ -19,6 +19,10 @@ namespace IndexFloat
         const int BaseWidth = 252;
         const int CollapsedHeight = 40;
         const float CornerRadius = 10f;
+        const int HeaderHeight = 38;   // 展开后头部高度
+        const int RowHeight = 26;
+        const int FooterHeight = 25;
+        const int MaxRows = 10;
 
         // 三色三语义，永不重叠（见 float-spec.md 第 3 节）
         static readonly Color Blue = Color.FromArgb(0x4A, 0x90, 0xD9);   // 系统在工作
@@ -32,6 +36,7 @@ namespace IndexFloat
         readonly AppState state;
         float scale = 1f;
         bool rounded;
+        bool expanded;
 
         public FloatForm(string baseUrl)
         {
@@ -93,9 +98,14 @@ namespace IndexFloat
 
         int Px(float logical) { return (int)Math.Round(logical * scale); }
 
+        int LogicalHeight()
+        {
+            return expanded ? HeaderHeight + RowHeight * MaxRows + FooterHeight : CollapsedHeight;
+        }
+
         void ApplySize()
         {
-            ClientSize = new Size(Px(BaseWidth), Px(CollapsedHeight));
+            ClientSize = new Size(Px(BaseWidth), Px(LogicalHeight()));
             // Region 裁剪圆角先不开：GraphicsPath 一旦算出空区域，整个窗体就不可见且无报错。
             // Win11 用 DWM 圆角，Win10 直角（四角是背景色，肉眼无差）。
         }
@@ -104,6 +114,23 @@ namespace IndexFloat
         {
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(wa.Right - Width - Px(16), wa.Bottom - Height - Px(16));
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Y < Px(HeaderHeight)) ToggleExpanded();
+        }
+
+        void ToggleExpanded()
+        {
+            // 展开时保持底边不动，否则右下角的窗口会向下溢出屏幕。
+            int bottom = Top + Height;
+            expanded = !expanded;
+            ClientSize = new Size(Px(BaseWidth), Px(LogicalHeight()));
+            Top = bottom - Height;
+            Log("toggle expanded=" + expanded + " rect=" + Bounds + " bottom=" + bottom);
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -120,12 +147,88 @@ namespace IndexFloat
             }
 
             PaintHeader(g);
+            if (expanded) PaintRows(g);
+        }
+
+        /// <summary>展开态：十行，按 |bindingDev| 降序（排序已在 ApiClient 里做好）。</summary>
+        void PaintRows(Graphics g)
+        {
+            FloatSnapshot snap = state.Last;
+            if (snap == null || snap.Rows == null) return;
+
+            int rowH = Px(RowHeight);
+            for (int i = 0; i < snap.Rows.Count && i < MaxRows; i++)
+            {
+                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH);
+            }
+
+            // 脚注：过期时说明为什么数字可能不准
+            string note = state.SourceBadge == null ? "仅供参考" : "数字可能已过期　仅供参考";
+            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            using (SolidBrush b = new SolidBrush(TextDim))
+            {
+                g.DrawString(note, f, b, Px(12), Height - Px(18));
+            }
+        }
+
+        void PaintRow(Graphics g, IndexRow r, int y, int rowH)
+        {
+            int cy = y + rowH / 2;
+
+            // 竖条只在触发时出现 —— 「有点偏」不画，否则每条都有色条，等于没有信号
+            if (r.Actionable)
+            {
+                int barX = Px(4);
+                int barTop = y + Px(5);
+                int barH = rowH - Px(10);
+                using (SolidBrush b = new SolidBrush(DevColor(r)))
+                {
+                    g.FillRectangle(b, barX, barTop, Math.Max(1, Px(2)), barH);
+                }
+            }
+
+            using (Font f = new Font("Microsoft YaHei UI", 9f))
+            using (SolidBrush b = new SolidBrush(TextMain))
+            {
+                g.DrawString(r.Name, f, b, Px(12), cy - f.Height / 2f);
+            }
+
+            // 均线口径（右对齐到数值左侧固定位置）
+            string label = Fmt.MaLabel(r.Binding);
+            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            using (SolidBrush b = new SolidBrush(TextDim))
+            {
+                SizeF sz = g.MeasureString(label, f);
+                g.DrawString(label, f, b, Width - Px(76) - sz.Width, cy - sz.Height / 2f);
+            }
+
+            // 数值（等宽右对齐）
+            string val = Fmt.DevPct(r.BindDev);
+            using (Font f = new Font("Consolas", 9f))
+            using (SolidBrush b = new SolidBrush(DevColor(r)))
+            {
+                SizeF sz = g.MeasureString(val, f);
+                g.DrawString(val, f, b, Width - Px(12) - sz.Width, cy - sz.Height / 2f);
+            }
+        }
+
+        /// <summary>
+        /// 行颜色：触发时用亮色（绿=低、红=高），未触发用灰。
+        /// 「高于均价一律红」会让整张表全是红绿两色，颜色就失去信息价值了。
+        /// </summary>
+        static Color DevColor(IndexRow r)
+        {
+            if (!r.Actionable) return TextDim;
+            return r.BindDev < 0 ? Down : Up;
         }
 
         /// <summary>收起态：圆点 + 白话计数 + 时间 + 数据状态。</summary>
         void PaintHeader(Graphics g)
         {
-            int cy = Height / 2;
+            // 头部高度固定 38（收起时就是整个窗口），不能写 Height/2 —— 展开后 Height 是 404，
+            // 那样头部文字会画到窗口正中间、压在第 5 行上。
+            int headerH = expanded ? Px(HeaderHeight) : Height;
+            int cy = headerH / 2;
             int left = Px(12);
             int dot = Px(6);
             bool loading = state.IsLoading;

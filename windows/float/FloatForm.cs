@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -39,6 +40,15 @@ namespace IndexFloat
         bool rounded;
         bool expanded;
 
+        // 详情卡：点了哪一行（-1 = 不显示）
+        int detailIndex = -1;
+
+        // 拖动：区分「点一下」和「按住拖」，阈值 3 逻辑像素
+        bool dragging;
+        bool dragMoved;
+        Point dragCursorStart;
+        Point dragWindowStart;
+
         public FloatForm(string baseUrl)
         {
             FormBorderStyle = FormBorderStyle.None;
@@ -65,6 +75,20 @@ namespace IndexFloat
             BuildMenu();
         }
 
+        // 不抢焦点：浮窗一弹就激活，会在打字时把光标夺走。
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE —— 点击不激活
+                cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW —— 不出现在 Alt+Tab
+                return cp;
+            }
+        }
+
         void BuildMenu()
         {
             menu = new ContextMenuStrip();
@@ -80,6 +104,11 @@ namespace IndexFloat
             menu.Items.Add(auto);
 
             menu.Items.Add("立即刷新", null, delegate { state.RefreshNow(); });
+            menu.Items.Add("复位到右下角", null, delegate
+            {
+                MoveToCorner();
+                SavePosition();
+            });
             menu.Items.Add("在浏览器打开", null, delegate
             {
                 try { System.Diagnostics.Process.Start("https://index.aiconductor.top/"); }
@@ -87,20 +116,6 @@ namespace IndexFloat
             });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, delegate { Close(); });
-        }
-
-        // 不抢焦点：浮窗一弹就激活，会在打字时把光标夺走。
-        protected override bool ShowWithoutActivation { get { return true; } }
-
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                CreateParams cp = base.CreateParams;
-                cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE —— 点击不激活
-                cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW —— 不出现在 Alt+Tab
-                return cp;
-            }
         }
 
         protected override void OnLoad(EventArgs e)
@@ -112,6 +127,7 @@ namespace IndexFloat
             }
             ApplySize();
             MoveToCorner();
+            LoadPosition();
             Log("load size=" + Width + "x" + Height + " loc=" + Location + " scale=" + scale);
         }
 
@@ -143,27 +159,89 @@ namespace IndexFloat
             Location = new Point(wa.Right - Width - Px(16), wa.Bottom - Height - Px(16));
         }
 
-        protected override void OnMouseClick(MouseEventArgs e)
-        {
-            base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Right)
-            {
-                menu.Show(this, e.Location);
-                return;
-            }
-            if (e.Y < Px(HeaderHeight)) ToggleExpanded();
-        }
-
         void ToggleExpanded()
         {
             // 展开时保持底边不动，否则右下角的窗口会向下溢出屏幕。
             int bottom = Top + Height;
             expanded = !expanded;
+            detailIndex = -1;
             ClientSize = new Size(Px(BaseWidth), Px(LogicalHeight()));
             Top = bottom - Height;
             Log("toggle expanded=" + expanded + " rect=" + Bounds + " bottom=" + bottom);
             Invalidate();
         }
+
+        // ── 鼠标：点击 / 拖动 ──────────────────────────────────────────────
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Right) menu.Show(this, e.Location);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            dragging = true;
+            dragMoved = false;
+            dragCursorStart = Cursor.Position;
+            dragWindowStart = Location;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!dragging) return;
+            Point now = Cursor.Position;
+            int dx = now.X - dragCursorStart.X;
+            int dy = now.Y - dragCursorStart.Y;
+            // 手抖也算点击：位移不到 3 逻辑像素不当作拖动
+            if (!dragMoved && Math.Abs(dx) + Math.Abs(dy) < Px(3)) return;
+            dragMoved = true;
+            Location = new Point(dragWindowStart.X + dx, dragWindowStart.Y + dy);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || !dragging) return;
+            dragging = false;
+            if (dragMoved)
+            {
+                SavePosition();
+                return;
+            }
+            HandleClick(e.Location);
+        }
+
+        void HandleClick(Point p)
+        {
+            // 详情卡开着时，点击先归它处理：点链接打开浏览器，点别处关掉
+            if (detailIndex >= 0)
+            {
+                if (DetailLinkRect().Contains(p)) OpenDetailPage();
+                detailIndex = -1;
+                Invalidate();
+                return;
+            }
+
+            if (p.Y < Px(HeaderHeight))
+            {
+                ToggleExpanded();
+                return;
+            }
+
+            if (!expanded || state.Last == null) return;
+            int idx = (p.Y - Px(HeaderHeight)) / Px(RowHeight);
+            if (idx >= 0 && idx < state.Last.Rows.Count && idx < MaxRows)
+            {
+                detailIndex = idx;
+                Invalidate();
+            }
+        }
+
+        // ── 绘制 ───────────────────────────────────────────────────────────
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -180,78 +258,7 @@ namespace IndexFloat
 
             PaintHeader(g);
             if (expanded) PaintRows(g);
-        }
-
-        /// <summary>展开态：十行，按 |bindingDev| 降序（排序已在 ApiClient 里做好）。</summary>
-        void PaintRows(Graphics g)
-        {
-            FloatSnapshot snap = state.Last;
-            if (snap == null || snap.Rows == null) return;
-
-            int rowH = Px(RowHeight);
-            for (int i = 0; i < snap.Rows.Count && i < MaxRows; i++)
-            {
-                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH);
-            }
-
-            // 脚注：过期时说明为什么数字可能不准
-            string note = state.SourceBadge == null ? "仅供参考" : "数字可能已过期　仅供参考";
-            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
-            using (SolidBrush b = new SolidBrush(TextDim))
-            {
-                g.DrawString(note, f, b, Px(12), Height - Px(18));
-            }
-        }
-
-        void PaintRow(Graphics g, IndexRow r, int y, int rowH)
-        {
-            int cy = y + rowH / 2;
-
-            // 竖条只在触发时出现 —— 「有点偏」不画，否则每条都有色条，等于没有信号
-            if (r.Actionable)
-            {
-                int barX = Px(4);
-                int barTop = y + Px(5);
-                int barH = rowH - Px(10);
-                using (SolidBrush b = new SolidBrush(DevColor(r)))
-                {
-                    g.FillRectangle(b, barX, barTop, Math.Max(1, Px(2)), barH);
-                }
-            }
-
-            using (Font f = new Font("Microsoft YaHei UI", 9f))
-            using (SolidBrush b = new SolidBrush(TextMain))
-            {
-                g.DrawString(r.Name, f, b, Px(12), cy - f.Height / 2f);
-            }
-
-            // 均线口径（右对齐到数值左侧固定位置）
-            string label = Fmt.MaLabel(r.Binding);
-            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
-            using (SolidBrush b = new SolidBrush(TextDim))
-            {
-                SizeF sz = g.MeasureString(label, f);
-                g.DrawString(label, f, b, Width - Px(76) - sz.Width, cy - sz.Height / 2f);
-            }
-
-            // 数值（等宽右对齐）
-            string val = Fmt.DevPct(r.BindDev);
-            using (Font f = new Font("Consolas", 9f))
-            using (SolidBrush b = new SolidBrush(DevColor(r)))
-            {
-                SizeF sz = g.MeasureString(val, f);
-                g.DrawString(val, f, b, Width - Px(12) - sz.Width, cy - sz.Height / 2f);
-            }
-        }
-
-        /// <summary>
-        /// 行颜色：触发时用亮色（绿=低、红=高），未触发用灰。
-        /// 「高于均价一律红」会让整张表全是红绿两色，颜色就失去信息价值了。
-        /// </summary>
-        static Color DevColor(IndexRow r)
-        {
-            if (!r.Actionable) return TextDim;
-            return r.BindDev < 0 ? Down : Up;
+            PaintDetail(g);
         }
 
         /// <summary>收起态：圆点 + 白话计数 + 时间 + 数据状态。</summary>
@@ -314,7 +321,6 @@ namespace IndexFloat
 
         /// <summary>
         /// 头部的白话计数。涨跌分开数：双向之后只说「跌到低位」会漏掉涨的那一侧。
-        /// 两种同时存在时用「3 跌 2 涨」，252px 放得下。
         /// </summary>
         static string Headline(FloatSnapshot s)
         {
@@ -330,6 +336,231 @@ namespace IndexFloat
             if (up > 0) return up + " 个涨到高位";
             if (down > 0) return down + " 个跌到低位";
             return "全在均价附近";
+        }
+
+        /// <summary>展开态：十行，按 |bindingDev| 降序（排序已在 ApiClient 里做好）。</summary>
+        void PaintRows(Graphics g)
+        {
+            FloatSnapshot snap = state.Last;
+            if (snap == null || snap.Rows == null) return;
+
+            int rowH = Px(RowHeight);
+            for (int i = 0; i < snap.Rows.Count && i < MaxRows; i++)
+            {
+                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH);
+            }
+
+            string note = state.SourceBadge == null ? "仅供参考" : "数字可能已过期　仅供参考";
+            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            using (SolidBrush b = new SolidBrush(TextDim))
+            {
+                g.DrawString(note, f, b, Px(12), Height - Px(18));
+            }
+        }
+
+        void PaintRow(Graphics g, IndexRow r, int y, int rowH)
+        {
+            int cy = y + rowH / 2;
+
+            // 竖条只在触发时出现 —— 「有点偏」不画，否则每条都有色条，等于没有信号
+            if (r.Actionable)
+            {
+                int barX = Px(4);
+                int barTop = y + Px(5);
+                int barH = rowH - Px(10);
+                using (SolidBrush b = new SolidBrush(DevColor(r)))
+                {
+                    g.FillRectangle(b, barX, barTop, Math.Max(1, Px(2)), barH);
+                }
+            }
+
+            using (Font f = new Font("Microsoft YaHei UI", 9f))
+            using (SolidBrush b = new SolidBrush(TextMain))
+            {
+                g.DrawString(r.Name, f, b, Px(12), cy - f.Height / 2f);
+            }
+
+            string label = Fmt.MaLabel(r.Binding);
+            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            using (SolidBrush b = new SolidBrush(TextDim))
+            {
+                SizeF sz = g.MeasureString(label, f);
+                g.DrawString(label, f, b, Width - Px(76) - sz.Width, cy - sz.Height / 2f);
+            }
+
+            string val = Fmt.DevPct(r.BindDev);
+            using (Font f = new Font("Consolas", 9f))
+            using (SolidBrush b = new SolidBrush(DevColor(r)))
+            {
+                SizeF sz = g.MeasureString(val, f);
+                g.DrawString(val, f, b, Width - Px(12) - sz.Width, cy - sz.Height / 2f);
+            }
+        }
+
+        /// <summary>
+        /// 行颜色：触发时用亮色（绿=低、红=高），未触发用灰。
+        /// 「高于均价一律红」会让整张表全是红绿两色，颜色就失去信息价值了。
+        /// </summary>
+        static Color DevColor(IndexRow r)
+        {
+            if (!r.Actionable) return TextDim;
+            return r.BindDev < 0 ? Down : Up;
+        }
+
+        // ── 详情卡 ─────────────────────────────────────────────────────────
+
+        Rectangle DetailCardRect()
+        {
+            int h = Px(200);
+            return new Rectangle(Px(8), Height - h - Px(8), Width - Px(16), h);
+        }
+
+        Rectangle DetailLinkRect()
+        {
+            Rectangle c = DetailCardRect();
+            return new Rectangle(c.X, c.Bottom - Px(28), c.Width, Px(26));
+        }
+
+        void PaintDetail(Graphics g)
+        {
+            if (detailIndex < 0 || state.Last == null) return;
+            if (detailIndex >= state.Last.Rows.Count) return;
+            IndexRow r = state.Last.Rows[detailIndex];
+            Rectangle c = DetailCardRect();
+
+            using (GraphicsPath path = RoundRect(c, Px(8)))
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(252, 24, 27, 31)))
+            using (Pen border = new Pen(Color.FromArgb(45, 255, 255, 255), 1f))
+            {
+                g.FillPath(bg, path);
+                g.DrawPath(border, path);
+            }
+
+            int x = c.X + Px(14);
+            int y = c.Y + Px(12);
+
+            using (Font f = new Font("Microsoft YaHei UI", 10.5f))
+            using (SolidBrush b = new SolidBrush(TextMain))
+            {
+                g.DrawString(r.Name, f, b, x, y);
+            }
+            y += Px(28);
+
+            DrawKV(g, x, y, "现在比均价", Fmt.DevPct(r.BindDev), r.BindDev < 0 ? Down : Up);
+            y += Px(21);
+            DrawKV(g, x, y, "对照", Fmt.MaLabel(r.Binding), TextMain);
+            y += Px(21);
+            string st = r.Actionable
+                ? (r.TriggeredSide == "up" ? "涨到高位" : "跌到低位")
+                : "没到极端位置";
+            DrawKV(g, x, y, "状态", st, r.Actionable ? (r.TriggeredSide == "up" ? Up : Down) : TextDim);
+            y += Px(26);
+
+            DrawKV(g, x, y, "3 个月", Fmt.DevPct(r.Dev60), r.Dev60 < 0 ? Down : Up);
+            y += Px(20);
+            DrawKV(g, x, y, "1 年", Fmt.DevPct(r.Dev200), r.Dev200 < 0 ? Down : Up);
+            y += Px(24);
+
+            using (Font f = new Font("Microsoft YaHei UI", 7.5f))
+            using (SolidBrush b = new SolidBrush(TextDim))
+            {
+                string note = "这条按" + Fmt.MaLabel(r.Binding) + "算。";
+                g.DrawString(note, f, b, x, y);
+            }
+
+            Rectangle link = DetailLinkRect();
+            using (Font f = new Font("Microsoft YaHei UI", 8.5f))
+            using (SolidBrush b = new SolidBrush(Blue))
+            {
+                g.DrawString("在浏览器打开详情", f, b, link.X + Px(14), link.Y + Px(6));
+            }
+        }
+
+        void DrawKV(Graphics g, int x, int y, string key, string val, Color valColor)
+        {
+            using (Font fk = new Font("Microsoft YaHei UI", 8f))
+            using (SolidBrush bk = new SolidBrush(TextDim))
+            {
+                g.DrawString(key, fk, bk, x, y);
+            }
+            using (Font fv = new Font("Microsoft YaHei UI", 9f))
+            using (SolidBrush bv = new SolidBrush(valColor))
+            {
+                g.DrawString(val, fv, bv, x + Px(84), y);
+            }
+        }
+
+        void OpenDetailPage()
+        {
+            if (state.Last == null || detailIndex < 0) return;
+            if (detailIndex >= state.Last.Rows.Count) return;
+            try
+            {
+                IndexRow r = state.Last.Rows[detailIndex];
+                System.Diagnostics.Process.Start("https://index.aiconductor.top/i/" + r.Id);
+            }
+            catch (Exception ex)
+            {
+                Log("open detail failed: " + ex.Message);
+            }
+        }
+
+        // ── 位置记忆 ───────────────────────────────────────────────────────
+
+        static string StatePath()
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "index-deviation-float");
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "state.json");
+        }
+
+        void LoadPosition()
+        {
+            try
+            {
+                string p = StatePath();
+                if (!File.Exists(p)) return;
+                Dictionary<string, object> o = Json.AsObj(Json.Parse(File.ReadAllText(p)));
+                double x = Json.GetNum(o, "x", double.NaN);
+                double y = Json.GetNum(o, "y", double.NaN);
+                if (double.IsNaN(x) || double.IsNaN(y)) return;
+
+                // 拔掉副屏后不能飘到看不见的地方：必须与某个屏幕工作区相交
+                Rectangle r = new Rectangle((int)x, (int)y, Width, Height);
+                if (!IsOnAnyScreen(r))
+                {
+                    Log("saved position off-screen, using corner");
+                    return;
+                }
+                Location = new Point((int)x, (int)y);
+            }
+            catch (Exception ex)
+            {
+                Log("load position failed: " + ex.Message);
+            }
+        }
+
+        static bool IsOnAnyScreen(Rectangle r)
+        {
+            foreach (Screen s in Screen.AllScreens)
+            {
+                if (s.WorkingArea.IntersectsWith(r)) return true;
+            }
+            return false;
+        }
+
+        void SavePosition()
+        {
+            try
+            {
+                File.WriteAllText(StatePath(), "{\"x\":" + Location.X + ",\"y\":" + Location.Y + "}");
+            }
+            catch (Exception ex)
+            {
+                Log("save position failed: " + ex.Message);
+            }
         }
 
         // ── 圆角 ───────────────────────────────────────────────────────────

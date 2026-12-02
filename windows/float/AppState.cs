@@ -57,9 +57,14 @@ namespace IndexFloat
             PollAsync();
         }
 
+        /// <summary>
+        /// 还没有任何一条数据。失败时 AppState 会建一个空的 FloatSnapshot 占位，
+        /// 所以不能只看 `last == null` —— 否则首次启动断网会走进「有数据但 0 触发」
+        /// 的分支，显示成「全在均价附近 / 过期」。
+        /// </summary>
         public bool IsLoading
         {
-            get { return last == null; }
+            get { return last == null || last.Rows == null || last.Rows.Count == 0; }
         }
 
         /// <summary>
@@ -70,7 +75,7 @@ namespace IndexFloat
         {
             get
             {
-                if (last == null || last.Rows == null) return null;
+                if (IsLoading) return null;
                 if (last.WorstSource == "snapshot") return "快照";
                 if (last.WorstSource == "cached") return "过期";
                 if (HoursOld() >= StaleHours) return "过期";

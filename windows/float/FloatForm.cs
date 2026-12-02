@@ -313,7 +313,9 @@ namespace IndexFloat
                 else g.FillEllipse(b, dotRect);
             }
 
-            string text = loading ? "正在获取…" : Headline(snap);
+            string text = loading
+                ? (state.FailStreak > 0 ? "暂时连不上" : "正在获取…")
+                : Headline(snap);
             Font f = fName;
             using (SolidBrush b = new SolidBrush(loading ? TextDim : TextMain))
             {

@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -10,6 +12,20 @@ namespace IndexFloat
         [STAThread]
         static void Main(string[] args)
         {
+            // 拉一次真实数据并打印解析结果（不建窗口），用来确认字段链路。
+            if (args.Length > 0 && args[0] == "--dump")
+            {
+                Environment.ExitCode = Dump(args.Length > 1 ? args[1] : ApiClient.DefaultBase);
+                return;
+            }
+
+            // 自检模式：不建窗口、不建 Mutex，直接跑纯逻辑断言后退出。
+            if (args.Length > 0 && args[0] == "--selftest")
+            {
+                Environment.ExitCode = SelfTest.Run();
+                return;
+            }
+
             // 单实例：两个浮窗叠在一起没有意义，第二个直接退。
             // Global\ 前缀让它跨会话也唯一（同一台机器只该有一个）。
             bool created;
@@ -21,6 +37,41 @@ namespace IndexFloat
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 Application.Run(new FloatForm());
+            }
+        }
+
+        /// <summary>
+        /// 拉一次真实数据，把解析结果写到 %TEMP%\indexfloat-dump.log。
+    /// 输出里刻意包含 binding / 换算后的百分比 / 触发方向 —— 这三样是浮窗的全部输入。
+    /// </summary>
+        static int Dump(string baseUrl)
+        {
+            string path = Path.Combine(Path.GetTempPath(), "indexfloat-dump.log");
+            try
+            {
+                ApiClient client = new ApiClient(baseUrl);
+                string json = client.FetchRawAsync().GetAwaiter().GetResult();
+                FloatSnapshot snap = client.Parse(json);
+
+                StringBuilder sb = new StringBuilder();
+                sb.AppendLine(string.Format(
+                    "base={0} bytes={1} source={2} fetched={3} actionable={4} rows={5}",
+                    baseUrl, json.Length, snap.WorstSource, Fmt.Hhmm(snap.FetchedAtUtc),
+                    snap.ActionableCount, snap.Rows.Count));
+                foreach (IndexRow r in snap.Rows)
+                {
+                    sb.AppendLine(string.Format(
+                        "{0,-9} {1,-10} bind={2,-6} dev={3,7:0.00} {4,-8} side={5}",
+                        r.Id, r.Name, r.Binding == null ? "-" : r.Binding,
+                        r.BindDev, Fmt.DevPct(r.BindDev), r.TriggeredSide == null ? "-" : r.TriggeredSide));
+                }
+                File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(path, "ERROR " + ex.GetType().Name + ": " + ex.Message + Environment.NewLine, Encoding.UTF8);
+                return 1;
             }
         }
     }

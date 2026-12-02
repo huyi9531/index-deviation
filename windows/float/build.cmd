@@ -6,7 +6,7 @@ setlocal
 set "CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" goto nocsc
 
-"%CSC%" /nologo /target:winexe /optimize+ /out:IndexFloat.exe /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Program.cs FloatForm.cs
+"%CSC%" /nologo /target:winexe /optimize+ /out:IndexFloat.exe /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Program.cs FloatForm.cs Json.cs SelfTest.cs Models.cs ApiClient.cs
 if errorlevel 1 goto failed
 echo [ok] IndexFloat.exe
 if /i "%~1"=="--run" start "" IndexFloat.exe

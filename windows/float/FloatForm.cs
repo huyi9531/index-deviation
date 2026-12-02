@@ -34,6 +34,7 @@ namespace IndexFloat
         static readonly Color TextDim = Color.FromArgb(0x8E, 0x8A, 0x82);
 
         readonly AppState state;
+        ContextMenuStrip menu;
         float scale = 1f;
         bool rounded;
         bool expanded;
@@ -60,6 +61,32 @@ namespace IndexFloat
                 try { BeginInvoke(new MethodInvoker(Invalidate)); }
                 catch (Exception) { }
             };
+
+            BuildMenu();
+        }
+
+        void BuildMenu()
+        {
+            menu = new ContextMenuStrip();
+
+            ToolStripMenuItem auto = new ToolStripMenuItem("开机自启");
+            auto.Checked = AutoStart.IsEnabled();
+            auto.Click += delegate
+            {
+                bool target = !auto.Checked;
+                // 写失败就别把勾选改过去，否则界面对用户撒谎
+                if (AutoStart.SetEnabled(target)) auto.Checked = target;
+            };
+            menu.Items.Add(auto);
+
+            menu.Items.Add("立即刷新", null, delegate { state.RefreshNow(); });
+            menu.Items.Add("在浏览器打开", null, delegate
+            {
+                try { System.Diagnostics.Process.Start("https://index.aiconductor.top/"); }
+                catch (Exception ex) { Log("open site failed: " + ex.Message); }
+            });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("退出", null, delegate { Close(); });
         }
 
         // 不抢焦点：浮窗一弹就激活，会在打字时把光标夺走。
@@ -119,6 +146,11 @@ namespace IndexFloat
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Right)
+            {
+                menu.Show(this, e.Location);
+                return;
+            }
             if (e.Y < Px(HeaderHeight)) ToggleExpanded();
         }
 

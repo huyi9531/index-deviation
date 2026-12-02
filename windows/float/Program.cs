@@ -19,6 +19,14 @@ namespace IndexFloat
                 return;
             }
 
+            // 自启开关（调试用，正式路径是右键菜单）。
+            if (args.Length > 0 && args[0].StartsWith("--autostart=", StringComparison.Ordinal))
+            {
+                bool on = args[0].EndsWith("=on", StringComparison.Ordinal);
+                Environment.ExitCode = AutoStart.SetEnabled(on) ? 0 : 1;
+                return;
+            }
+
             // 自检模式：不建窗口、不建 Mutex，直接跑纯逻辑断言后退出。
             if (args.Length > 0 && args[0] == "--selftest")
             {

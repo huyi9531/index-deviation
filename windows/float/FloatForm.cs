@@ -431,13 +431,18 @@ namespace IndexFloat
         }
 
         /// <summary>
-        /// 行颜色：触发时用亮色（绿=低、红=高），未触发用灰。
-        /// 「高于均价一律红」会让整张表全是红绿两色，颜色就失去信息价值了。
+        /// 行颜色，规格第 3 节：
+        ///   高于均价          → 红（**与是否触发无关** —— 涨就是红）
+        ///   跌到低位（触发）  → 绿
+        ///   跌但没到低位      → 灰
+        ///
+        /// 早先版本写成「没触发一律灰」，于是科创50 的「高 0.05%」显示成灰色，
+        /// 与规格不符，用户直接问「为什么不是红色」。
         /// </summary>
         static Color DevColor(IndexRow r)
         {
-            if (!r.Actionable) return TextDim;
-            return r.BindDev < 0 ? Down : Up;
+            if (r.BindDev > 0) return Up;
+            return r.Actionable ? Down : TextDim;
         }
 
         // ── 详情卡 ─────────────────────────────────────────────────────────

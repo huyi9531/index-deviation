@@ -185,20 +185,20 @@ namespace IndexFloat
 
         void ToggleExpanded()
         {
-            // 向下展开：**顶边不动**，高度往下长。
-            // 旧实现是「保持底边、向上长」，在屏幕上方时展开方向与直觉相反。
-            // 只有窗口已经贴到底、展开会顶出屏幕时才上移，保证整块可见。
-            int top = Top;
+            // 向上展开：底边不动，高度往上长。
+            // 但向上可能顶出屏幕顶部（窗口贴在屏幕上方时头部会跑到屏幕外），
+            // 所以最后压回工作区内；贴底时同理。正常位置下就是纯粹的向上长。
+            int bottom = Top + Height;
             expanded = !expanded;
             detailIndex = -1;
             ClientSize = new Size(Px(BaseWidth), Px(LogicalHeight()));
-            Top = top;
+            Top = bottom - Height;
 
             Rectangle wa = Screen.FromPoint(new Point(Left + Width / 2, Top + Height / 2)).WorkingArea;
-            if (Bottom > wa.Bottom) Top = wa.Bottom - Height;
             if (Top < wa.Top) Top = wa.Top;
+            if (Bottom > wa.Bottom) Top = wa.Bottom - Height;
 
-            Log("toggle expanded=" + expanded + " rect=" + Bounds + " wantedTop=" + top);
+            Log("toggle expanded=" + expanded + " rect=" + Bounds + " wantedBottom=" + bottom);
             Invalidate();
         }
 

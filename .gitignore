@@ -29,3 +29,8 @@ worker-configuration.d.ts
 
 # 原型截图（验收用产物，可随时用 shots.mjs 重生成）
 docs/proto/shots
+
+# 浮窗构建产物（csc 现场生成，不入库）
+windows/float/*.exe
+windows/float/shot-*.png
+windows/float/*.pdb

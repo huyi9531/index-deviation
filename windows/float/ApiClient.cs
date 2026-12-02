@@ -24,7 +24,12 @@ namespace IndexFloat
         public string BaseUrl { get { return baseUrl; } }
 
         /// <summary>
-        /// 拉一次原始 JSON，硬超时 15 秒。
+        /// 拉一次原始 JSON，硬超时 30 秒。
+        ///
+        /// 为什么不是 15 秒：站点跑在免费版 Workers 上，实例回收后第一个请求要冷启动，
+        /// 实测最长挂到 **85 秒**。15 秒会在冷启动时直接误判成「连不上」——
+        /// 用户看到的就是打开就永远「暂时连不上」。
+        /// 30 秒能覆盖大部分冷启动，也不至于让人干等太久。
         ///
         /// `WebClient` 的 `WebRequest.Timeout` **只对同步方法生效** —— 对
         /// `DownloadStringTaskAsync` 完全没用：实测线上响应慢时，配置了 15 秒超时，
@@ -33,7 +38,7 @@ namespace IndexFloat
         /// </summary>
         public async Task<string> FetchRawAsync()
         {
-            const int timeoutMs = 15000;
+            const int timeoutMs = 30000;
             TimeoutWebClient wc = new TimeoutWebClient(timeoutMs);
             try
             {

@@ -100,7 +100,9 @@ namespace IndexFloat
             polling = true;
             try
             {
+                FloatForm.Log("poll start");
                 string json = await client.FetchRawAsync();
+                FloatForm.Log("poll got " + json.Length + " bytes");
                 FloatSnapshot snap = client.Parse(json);
 
                 // 触发集合的差集 = 新增。只在「上一次有数据」时比较，
@@ -148,15 +150,34 @@ namespace IndexFloat
 
         void ScheduleNext()
         {
-            int minutes;
-            if (failStreak <= 0) minutes = InTradingHours() ? 10 : 60;
-            else if (failStreak == 1) minutes = 20;
-            else if (failStreak == 2) minutes = 40;
-            else minutes = 60;
+            // 失败退避从「秒」起步，而不是一上来就 20 分钟：
+            // 站点是免费版 Workers，冷启动会让第一个请求超时，但下一次通常就快了。
+            // 一上来退避 20 分钟等于「打开就是连不上，20 分钟内不会自己好」。
+            int seconds;
+            if (failStreak <= 0)
+            {
+                seconds = InTradingHours() ? 600 : 3600;
+            }
+            else if (failStreak == 1)
+            {
+                seconds = 60;
+            }
+            else if (failStreak == 2)
+            {
+                seconds = 120;
+            }
+            else if (failStreak == 3)
+            {
+                seconds = 300;
+            }
+            else
+            {
+                seconds = 1200;
+            }
 
-            timer.Interval = minutes * 60 * 1000;
+            timer.Interval = seconds * 1000;
             timer.Start();
-            FloatForm.Log("next poll in " + minutes + " min (failStreak=" + failStreak + ")");
+            FloatForm.Log("next poll in " + seconds + "s (failStreak=" + failStreak + ")");
         }
 
         /// <summary>

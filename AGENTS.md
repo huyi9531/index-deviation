@@ -74,7 +74,7 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 | `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 | `cd windows/float && build.cmd` | 编译浮窗 exe（**先 taskkill 掉运行中的实例**，见浮窗一节） |
-| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，26 条断言，退出码 0 = 全过） |
+| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，44 条断言，退出码 0 = 全过） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
 `npm_path` 相关错误——绕开方式是 node 直调：
@@ -550,9 +550,9 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 ## Windows 桌面浮窗（windows/float）
 
-屏幕角落的常驻小牌子：告诉你现在有几个指数偏得厉害、是哪一个。
-**只读 `/api/all`，不做任何判定。** 规格 `docs/proto/float-spec.md`，
-视觉定稿 `docs/proto/float-n2.html`，折叠轮播原型 `docs/proto/float-ticker.html`。
+屏幕角落的常驻小牌子：**平时只有 40×24 的记号，有指数刚变了才亮一条，点一下就确认。**
+**只读 `/api/all`，不做任何判定。** 规格 `docs/proto/float-spec.md`（v2），
+视觉定稿 `docs/proto/float-n2.html`。
 
 技术栈：.NET Framework 4.x + WinForms，用系统自带的
 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 直接编译成单个 exe
@@ -561,14 +561,18 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 ```
 windows/float/
   build.cmd      一行编译（csc /target:winexe /win32icon）
-  Program.cs     入口：单实例 Mutex、DPI 感知、--selftest / --dump / --base= 三种模式
-  FloatForm.cs   窗口：无边框、TopMost、全自绘、轮播、详情卡、拖动、右键菜单
-  AppState.cs    轮询与状态机：退避、数据三态、触发集合差集算「新增」
-  ApiClient.cs   WebClient + 15s 硬超时 + 解析 → FloatSnapshot
+  Program.cs     入口：单实例 Mutex、DPI 感知、--selftest / --dump / --base= / --interval=
+  FloatForm.cs   窗口：无边框、TopMost、全自绘、三态（暗/亮/展开）、详情卡、拖动、右键菜单
+  AppState.cs    轮询与状态机：退避、数据三态、state.json 的唯一写者（锚点/acked/ages/常亮）
+  EventTracker.cs 纯逻辑：事件差集、确认、老化记账、序列化（可被 --selftest 直接验）
+  ApiClient.cs   WebClient + 30s 硬超时 + 解析 → FloatSnapshot
   Json.cs        迷你 JSON 解析器（不引 System.Web.Extensions，否则 exe 涨到 200 KB+）
   Models.cs      IndexRow / FloatSnapshot + Fmt（对数换算、北京时区、均线标签）
-  SelfTest.cs    --selftest 的 26 条纯逻辑断言
+  SelfTest.cs    --selftest 的 44 条纯逻辑断言
   AutoStart.cs   HKCU Run 键读写
+  stub.mjs       本地 /api/all 桩，按场景返回（验三态/事件，不用等真实触发）
+  shot.ps1       截一张浮窗（按 pid 枚举窗口 + DPI 感知）
+  click.ps1      PostMessage 投递一次单击
 ```
 
 ### 客户端零判定（硬约束）
@@ -582,13 +586,27 @@ windows/float/
 （`stats.ts` 的 `actionBinding()`）。改这三个字段或它们的语义，
 **必须同步抬 `CACHE_VERSION` 与 `payload/vN`** —— 结构变了 key 不变，旧负载会一直被命中。
 
-### 折叠态轮播
+### 三态与确认（v2）
 
-收起时轮播已触发的那几个（`创业板指 低 26%` → `恒生科技 低 23%`）：
-3 秒一条、200ms 淡出 + 200ms 淡入、**悬停暂停**；展开时改回计数（列表就在下面，轮播是重复信息）。
-两条以上才轮播；零条显示「N 个都在均价附近」。
+**暗（40×24）/ 亮（252×40）/ 展开（252×323），锚点固定右下角。** 暗态只有 exe
+自带的 ico 压到 82% 不透明度，屏幕上没有可读的字；有未确认事件、数据不可信、
+或开了常亮模式才亮。
 
-**不能做成交叉淡化**：新旧两条同时画在同一位置，字会叠成一团糊影，必须串行。
+事件 = **触发集合的变化**（相对「上次观测」，不是相对「上次确认」），
+一次显示一条（`|bindingDev|` 最大的那个），其余用 `+N`。
+**单击即确认**：点暗态、点亮态、点行看详情都算；确认后同一状态不再亮。
+悬停不算、也不定时熄灭 —— 你不在桌前时它等你。
+
+为什么不用「当前有几个触发」当信号：拿十个指数的 CSV 按 registry 的水位复算，
+**任意一天有 44.3% 的概率至少一个触发**，一段平均持续 6~14 个交易日（恒生指数最长
+连续 323 个），而折叠态轮播在 25.6% 的交易日里每 3 秒动一次。状态几乎恒定，事件才是信息。
+
+老化的口径：按服务端给的 `date`（**数字**，20261202）计交易日，本机记录满 10 个
+交易日算「长期」，不进头部涨跌计数、行照旧显示。
+
+不可信期间**不判定、不产生事件**（与 `notify/index.ts` 的 `trusted()` 同口径）；
+从不可信恢复后的第一批只 `Rebase` 基线、不报事件 —— 否则「快照里的旧集合 → 实时的
+集合」会被当成一串真实的触发/解除。不可信时点确认是空操作（窗口照常收起，`acked` 不动）。
 
 ### 踩过的坑（都实测过）
 
@@ -607,6 +625,12 @@ windows/float/
 8. **部署时 `workers/routes` 需要 Zone 权限**：token 有 Account 级的 Workers Scripts
    但没有 `Zone → Workers Routes · Edit` 时，脚本能上传、最后更新路由那步报
    `No access to the specified resource`。不影响已绑定域名的服务，但改路由会失败
+9. **`date` 是数字不是字符串**：`Json.GetStr` 读它会回落成空串，症状是「本机记录」
+   永远停在 1 天且不报错。用 `Json.GetScalarText`
+10. **自动化验浮窗不能用 `Process.MainWindowHandle`**：它是 `WS_EX_TOOLWINDOW` +
+    `ShowInTaskbar=false`，那个属性返回 0，会误判成「窗口没显示」。按 pid 枚举顶层窗口
+11. **点击注入用 `PostMessage` 而不是 `mouse_event`**：自动化环境里真实鼠标事件会被
+    前台窗口吞掉，测出来「点没反应」却分不清是我们的代码还是注入失败
 
 ### 修改与验证流程
 
@@ -614,12 +638,23 @@ windows/float/
 cd windows/float
 taskkill /IM IndexFloat.exe /F        :: 必须先退出，否则写不进 exe
 build.cmd                             :: 出 IndexFloat.exe
-IndexFloat.exe --selftest             :: 26 条断言，退出码 0 = 全过（离线、不联网）
+IndexFloat.exe --selftest             :: 44 条断言，退出码 0 = 全过（离线、不联网）
 IndexFloat.exe --base=http://localhost:4173   :: 连本地 preview 验证尚未部署的字段
 ```
 
-- `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、对数换算、时区、载荷形状）
-- UI 只能靠截图目视：编译 → 运行 → 截图 → 看图。`shots/` 与 exe 都在 `.gitignore`
+验三态、事件、确认（不用等真实触发）：
+
+```cmd
+node stub.mjs                                   :: 另一个窗口，4180
+IndexFloat.exe --base=http://localhost:4180 --interval=3
+curl "http://localhost:4180/__set?name=one-add"  :: quiet/one-add/two-add/mixed/quiet2/snapshot/cached/stale
+powershell -File shot.ps1 -Out s.png
+powershell -File click.ps1 -X <屏幕X> -Y <屏幕Y>
+```
+
+- `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、对数换算、时区、载荷形状、
+  事件差集/确认/老化）
+- UI 只能靠截图目视：编译 → 运行 → 截图 → 看图。`shot-*.png` 与 exe 都在 `.gitignore`
 - 桌面那份是**副本**（`D:\桌面\IndexFloat.exe`），重新编译后要手动复制，
   或改成快捷方式指向仓库里的 exe
 - 开机自启写 `HKCU\...\Run`（值名 `IndexDeviationFloat`，**带引号**的 exe 全路径），

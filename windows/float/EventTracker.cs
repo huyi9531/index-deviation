@@ -49,15 +49,95 @@ namespace IndexFloat
         /// <summary>上次确认时的触发集合。null = 尚未初始化（首次运行）。</summary>
         public HashSet<string> Acked;
 
+        /// <summary>上一次观测到的触发集合。事件是相对**它**算的，不是相对 Acked ——
+        /// 否则「你不在时进去又出来」会被悄悄吞掉（实测：先新增两个、未确认就解除，一个事件都不出）。</summary>
+        HashSet<string> observed;
+
+        /// <summary>尚未确认的事件，按发生顺序累积。新增后又解除的会自动抵消。</summary>
+        public List<FloatEvent> Pending = new List<FloatEvent>();
+
         public Dictionary<string, Age> Ages = new Dictionary<string, Age>();
 
         /// <summary>
-        /// 吃进一批数据：推进老化，返回**尚未确认**的事件（不消费它们）。
-        /// 首次调用会把当前集合当成已确认 —— 否则第一次启动会把全部历史触发当成「新增」。
+        /// 吃进一批数据：推进老化，累积事件，返回**尚未确认**的全部事件。
+        /// 首次调用把当前集合当成已确认 —— 否则第一次启动会把全部历史触发当成「新增」。
         /// </summary>
         public List<FloatEvent> Update(IList<IndexRow> rows)
         {
-            Dictionary<string, IndexRow> byId = new Dictionary<string, IndexRow>();
+            Dictionary<string, IndexRow> byId;
+            HashSet<string> current = AdvanceAges(rows, out byId);
+
+            // 首次运行：把当前集合当作已确认，不产生事件
+            if (observed == null)
+            {
+                observed = new HashSet<string>(current);
+                if (Acked == null) Acked = new HashSet<string>(current);
+                return Pending;
+            }
+
+            // 新增 = 现在有、上次没有
+            foreach (string id in current)
+            {
+                if (observed.Contains(id)) continue;
+                IndexRow r = byId[id];
+                FloatEvent e = new FloatEvent();
+                e.Id = id;
+                e.Name = r.Name;
+                e.Kind = "add";
+                e.Side = r.TriggeredSide;
+                e.Dev = r.BindingDev.HasValue ? r.BindingDev.Value : r.Dev200;
+                Pending.Add(e);
+            }
+
+            // 解除 = 上次有、现在没有。先抵消同一批里还没确认的「新增」——
+            // 进去又出来，净变化是零，不该亮。
+            foreach (string id in observed)
+            {
+                if (current.Contains(id)) continue;
+
+                int idx = IndexOfPendingAdd(id);
+                if (idx >= 0)
+                {
+                    Pending.RemoveAt(idx);
+                    continue;
+                }
+                // 确认过的才需要报「已解除」；没确认过的解除本来就没人知道
+                if (Acked == null || !Acked.Contains(id)) continue;
+
+                FloatEvent e = new FloatEvent();
+                e.Id = id;
+                e.Kind = "clear";
+                e.Side = null;
+                e.Dev = 0;
+                IndexRow r;
+                e.Name = byId.TryGetValue(id, out r) ? r.Name : id;
+                Pending.Add(e);
+            }
+
+            observed = current;
+            SortPending();
+            return Pending;
+        }
+
+        /// <summary>
+        /// 数据源从不可信恢复后的第一批：只推进老化、把基线重置成当前集合，**不产生事件**。
+        ///
+        /// 不这么做的话，「源挂掉退到快照（集合是旧的）→ 恢复成实时（集合是新的）」
+        /// 会被当成一串真实的触发/解除。站点为同一类问题（拿兜底数据判定）返工过，
+        /// 通知 worker 也明确写了「数据不可信时不判定」。这里沿用同一条规矩：
+        /// 中断期间的变化宁可不报，也不报错的。
+        /// </summary>
+        public void Rebase(IList<IndexRow> rows)
+        {
+            Dictionary<string, IndexRow> byId;
+            HashSet<string> current = AdvanceAges(rows, out byId);
+            observed = current;
+            if (Acked == null) Acked = new HashSet<string>(current);
+        }
+
+        HashSet<string> AdvanceAges(IList<IndexRow> rows, out Dictionary<string, IndexRow> byId)
+        {
+            byId = new Dictionary<string, IndexRow>();
             HashSet<string> current = new HashSet<string>();
 
             if (rows != null)
@@ -98,76 +178,74 @@ namespace IndexFloat
             }
 
             DropAgesNotIn(byId);
-
-            // 首次运行：把当前集合当作已确认，不产生事件
-            if (Acked == null)
-            {
-                Acked = new HashSet<string>(current);
-                return new List<FloatEvent>();
-            }
-
-            List<FloatEvent> adds = new List<FloatEvent>();
-            foreach (string id in current)
-            {
-                if (Acked.Contains(id)) continue;
-                IndexRow r = byId[id];
-                FloatEvent e = new FloatEvent();
-                e.Id = id;
-                e.Name = r.Name;
-                e.Kind = "add";
-                e.Side = r.TriggeredSide;
-                e.Dev = r.BindingDev.HasValue ? r.BindingDev.Value : r.Dev200;
-                adds.Add(e);
-            }
-            adds.Sort(delegate(FloatEvent x, FloatEvent y)
-            {
-                int c = Math.Abs(y.Dev).CompareTo(Math.Abs(x.Dev));
-                return c != 0 ? c : string.CompareOrdinal(x.Id, y.Id);
-            });
-
-            List<FloatEvent> clears = new List<FloatEvent>();
-            foreach (string id in Acked)
-            {
-                if (current.Contains(id)) continue;
-                FloatEvent e = new FloatEvent();
-                e.Id = id;
-                e.Kind = "clear";
-                e.Side = null;
-                e.Dev = 0;
-                IndexRow r;
-                e.Name = byId.TryGetValue(id, out r) ? r.Name : id;
-                clears.Add(e);
-            }
-            clears.Sort(delegate(FloatEvent x, FloatEvent y)
-            {
-                return string.CompareOrdinal(x.Id, y.Id);
-            });
-
-            List<FloatEvent> all = new List<FloatEvent>(adds.Count + clears.Count);
-            all.AddRange(adds);
-            all.AddRange(clears);
-            return all;
+            return current;
         }
 
-        /// <summary>确认：把当前触发集合记为已确认。不可信的数据由调用方拦住，这里不管。</summary>
+        int IndexOfPendingAdd(string id)
+        {
+            for (int i = 0; i < Pending.Count; i++)
+            {
+                if (Pending[i].Kind == "add" && Pending[i].Id == id) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>新增按 |dev| 降序在前，解除按 id 在后 —— 头部只显示第一条，最深的那个最该被看见。</summary>
+        void SortPending()
+        {
+            Pending.Sort(delegate(FloatEvent x, FloatEvent y)
+            {
+                if (x.Kind != y.Kind) return x.Kind == "add" ? -1 : 1;
+                if (x.Kind == "add")
+                {
+                    int c = Math.Abs(y.Dev).CompareTo(Math.Abs(x.Dev));
+                    if (c != 0) return c;
+                }
+                return string.CompareOrdinal(x.Id, y.Id);
+            });
+        }
+
+        /// <summary>确认：把当前触发集合记为已确认，并清空未确认事件。不可信的数据由调用方拦住。</summary>
         public void Acknowledge(IList<IndexRow> rows)
         {
-            HashSet<string> current = new HashSet<string>();
+            HashSet<string> current = Collect(rows);
+            Acked = current;
+            observed = new HashSet<string>(current);
+            Pending.Clear();
+        }
+
+        /// <summary>误确认的退路：把当前每一个触发都重新变成一个未确认的「新增」。</summary>
+        public void Relight(IList<IndexRow> rows)
+        {
+            Acked = new HashSet<string>();
+            Pending.Clear();
             if (rows != null)
             {
                 foreach (IndexRow r in rows)
                 {
-                    if (r == null || string.IsNullOrEmpty(r.Id)) continue;
-                    if (r.Actionable) current.Add(r.Id);
+                    if (r == null || !r.Actionable || string.IsNullOrEmpty(r.Id)) continue;
+                    FloatEvent e = new FloatEvent();
+                    e.Id = r.Id;
+                    e.Name = r.Name;
+                    e.Kind = "add";
+                    e.Side = r.TriggeredSide;
+                    e.Dev = r.BindingDev.HasValue ? r.BindingDev.Value : r.Dev200;
+                    Pending.Add(e);
                 }
             }
-            Acked = current;
+            SortPending();
         }
 
-        /// <summary>误确认的退路：清空已确认集合，让当前触发全部重新变成未确认事件。</summary>
-        public void Relight()
+        static HashSet<string> Collect(IList<IndexRow> rows)
         {
-            Acked = new HashSet<string>();
+            HashSet<string> set = new HashSet<string>();
+            if (rows == null) return set;
+            foreach (IndexRow r in rows)
+            {
+                if (r == null || string.IsNullOrEmpty(r.Id)) continue;
+                if (r.Actionable) set.Add(r.Id);
+            }
+            return set;
         }
 
         public int DaysOf(string id)

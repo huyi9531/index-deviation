@@ -169,6 +169,20 @@ namespace IndexFloat
             ev = t2.Update(new IndexRow[] { Row("a", true, "down", -11, D2) });
             Check("event.cleared", ev.Count == 1 && ev[0].Kind == "clear" && ev[0].Id == "b");
 
+            // 新增后又在确认前解除：净变化为零，不该亮
+            EventTracker tc = new EventTracker();
+            tc.Update(new IndexRow[] { Row("q", true, "down", -2, D1) });
+            tc.Update(new IndexRow[] { Row("q", true, "down", -2, D1), Row("a", true, "down", -9, D1) });
+            ev = tc.Update(new IndexRow[] { Row("q", true, "down", -2, D1) });
+            Check("event.cancel", ev.Count == 0);
+
+            // 数据源恢复后的第一批：只重设基线，不把「快照→实时」当成一串真实变化
+            EventTracker tr = new EventTracker();
+            tr.Update(new IndexRow[] { Row("a", true, "down", -11, D1), Row("b", true, "down", -9, D1) });
+            tr.Rebase(new IndexRow[] { Row("a", false, null, -11, D1) });
+            ev = tr.Update(new IndexRow[] { Row("a", false, null, -11, D1) });
+            Check("event.rebase", ev.Count == 0);
+
             // 混合：两条新增 + 一条解除，add 在前、按 |dev| 降序
             EventTracker t3 = new EventTracker();
             t3.Update(new IndexRow[] { Row("x", true, "down", -3, D1) });

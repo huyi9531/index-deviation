@@ -46,13 +46,17 @@ namespace IndexFloat
                 Application.SetCompatibleTextRenderingDefault(false);
 
                 // --base= 指向本地 preview 时能在部署前验证新字段。
+                // --interval= 把轮询压到几秒，配合 stub.mjs 验三态与事件（不进正常使用路径）。
                 string baseUrl = ApiClient.DefaultBase;
+                int interval = 0;
                 foreach (string a in args)
                 {
                     if (a.StartsWith("--base=", StringComparison.Ordinal))
                         baseUrl = a.Substring("--base=".Length);
+                    if (a.StartsWith("--interval=", StringComparison.Ordinal))
+                        int.TryParse(a.Substring("--interval=".Length), out interval);
                 }
-                Application.Run(new FloatForm(baseUrl));
+                Application.Run(new FloatForm(baseUrl, interval));
             }
         }
 

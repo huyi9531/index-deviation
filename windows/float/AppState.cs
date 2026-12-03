@@ -25,6 +25,7 @@ namespace IndexFloat
         readonly ApiClient client;
         readonly Timer timer;
         readonly EventTracker tracker = new EventTracker();
+        readonly int pollOverride;
 
         /// <summary>state.json 的原始根对象。位置锚点可能还是旧格式，交给 Store 解析。</summary>
         Dictionary<string, object> storeRoot;
@@ -35,14 +36,21 @@ namespace IndexFloat
         bool alwaysOn;
         int anchorRight;
         int anchorBottom;
-        List<FloatEvent> pending = new List<FloatEvent>();
+        /// <summary>上一批数据是不是不可信。恢复可信后的第一批只重设基线，不报事件。</summary>
+        bool wasUntrusted;
 
         /// <summary>数据或状态变了。在 UI 线程上触发。</summary>
         public event EventHandler Changed;
 
         public AppState(string baseUrl)
+            : this(baseUrl, 0)
+        {
+        }
+
+        public AppState(string baseUrl, int pollSeconds)
         {
             client = new ApiClient(baseUrl);
+            pollOverride = pollSeconds;
             LoadStore();
 
             timer = new Timer();
@@ -61,7 +69,7 @@ namespace IndexFloat
         public int FailStreak { get { return failStreak; } }
 
         /// <summary>尚未确认的事件。空 = 没有什么新事。</summary>
-        public IList<FloatEvent> Pending { get { return pending; } }
+        public IList<FloatEvent> Pending { get { return tracker.Pending; } }
 
         public int DaysOf(string id) { return tracker.DaysOf(id); }
 
@@ -161,7 +169,6 @@ namespace IndexFloat
         {
             if (IsLoading || last == null || IsUntrusted) return;
             tracker.Acknowledge(last.Rows);
-            pending = tracker.Update(last.Rows);
             SaveStore();
             RaiseChanged();
         }
@@ -169,8 +176,8 @@ namespace IndexFloat
         /// <summary>误确认的退路：让当前触发全部重新变成未确认事件。</summary>
         public void Relight()
         {
-            tracker.Relight();
-            if (last != null && !IsLoading) pending = tracker.Update(last.Rows);
+            if (last == null || IsLoading) return;
+            tracker.Relight(last.Rows);
             SaveStore();
             RaiseChanged();
         }
@@ -196,10 +203,24 @@ namespace IndexFloat
 
                 // 数据不可信时不判定、沿用上次事件集（与 notify 的 trusted() 同口径）。
                 // 否则「源挂了退到快照」会被当成一次真实的触发变化，报出假信号。
-                if (!IsUntrusted)
+                if (IsUntrusted)
+                {
+                    wasUntrusted = true;
+                }
+                else
                 {
                     bool firstRun = tracker.Acked == null;
-                    pending = tracker.Update(snap.Rows);
+                    if (wasUntrusted)
+                    {
+                        // 恢复后的第一批只重设基线：否则「快照里的旧集合 → 实时的新集合」
+                        // 会被当成一串真实的触发/解除
+                        wasUntrusted = false;
+                        tracker.Rebase(snap.Rows);
+                    }
+                    else
+                    {
+                        tracker.Update(snap.Rows);
+                    }
                     // 首次运行把当前集合记为已确认，要落盘一次，否则重启后又当成新增
                     if (firstRun) SaveStore();
                 }
@@ -231,7 +252,7 @@ namespace IndexFloat
             int seconds;
             if (failStreak <= 0)
             {
-                seconds = InTradingHours() ? 600 : 3600;
+                seconds = pollOverride > 0 ? pollOverride : (InTradingHours() ? 600 : 3600);
             }
             else if (failStreak == 1)
             {

@@ -141,7 +141,6 @@ namespace IndexFloat
             menu.Items.Add("复位到右下角", null, delegate
             {
                 MoveToCorner();
-                SavePosition();
             });
             menu.Items.Add("在浏览器打开", null, delegate
             {
@@ -167,8 +166,7 @@ namespace IndexFloat
             fLink = new Font("Microsoft YaHei UI", 8.5f);
 
             ApplySize();
-            MoveToCorner();
-            LoadPosition();
+            RestoreAnchor();
             Log("load size=" + Width + "x" + Height + " loc=" + Location + " scale=" + scale);
         }
 
@@ -207,7 +205,34 @@ namespace IndexFloat
         void MoveToCorner()
         {
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(wa.Right - Width - Px(16), wa.Bottom - Height - Px(16));
+            int right = wa.Right - Px(16);
+            int bottom = wa.Bottom - Px(16);
+            Location = new Point(right - Width, bottom - Height);
+            state.SetAnchor(right, bottom);
+        }
+
+        /// <summary>
+        /// 恢复位置。锚点是**右下角** —— 暗态 40×24 与亮态 252×40 切换时只改宽高，
+        /// 右下角不动，否则会看到整块往右挤一下。
+        /// </summary>
+        void RestoreAnchor()
+        {
+            int right, bottom;
+            if (!state.TryAnchor(Width, Height, out right, out bottom))
+            {
+                MoveToCorner();
+                return;
+            }
+            Location = new Point(right - Width, bottom - Height);
+            if (!IsOnAnyScreen(Bounds))
+            {
+                // 拔掉副屏后不能飘到看不见的地方
+                Log("saved position off-screen, using corner");
+                MoveToCorner();
+                return;
+            }
+            // 旧格式 {x,y} 在这一步被归一成 right/bottom
+            state.SetAnchor(right, bottom);
         }
 
         void ToggleExpanded()
@@ -323,7 +348,7 @@ namespace IndexFloat
             dragging = false;
             if (dragMoved)
             {
-                SavePosition();
+                state.SetAnchor(Right, Bottom);
                 return;
             }
             HandleClick(e.Location);
@@ -385,7 +410,7 @@ namespace IndexFloat
             int left = Px(12);
             int dot = Px(6);
             bool loading = state.IsLoading;
-            string badge = state.SourceBadge;
+            string badge = state.Badge;
             FloatSnapshot snap = state.Last;
 
             Color dotColor;
@@ -551,7 +576,7 @@ namespace IndexFloat
             }
 
             // 左边品牌（过期时换成「可能已过期」），右边「仅供参考」右对齐贴到边
-            string left = state.SourceBadge == null ? "指数偏离监控 by AI指挥家" : "数字可能已过期";
+            string left = state.Badge == null ? "指数偏离监控 by AI指挥家" : "数字可能已过期";
             string right = "仅供参考";
             Font f = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
@@ -710,42 +735,7 @@ namespace IndexFloat
             }
         }
 
-        // ── 位置记忆 ───────────────────────────────────────────────────────
-
-        static string StatePath()
-        {
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "index-deviation-float");
-            Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "state.json");
-        }
-
-        void LoadPosition()
-        {
-            try
-            {
-                string p = StatePath();
-                if (!File.Exists(p)) return;
-                Dictionary<string, object> o = Json.AsObj(Json.Parse(File.ReadAllText(p)));
-                double x = Json.GetNum(o, "x", double.NaN);
-                double y = Json.GetNum(o, "y", double.NaN);
-                if (double.IsNaN(x) || double.IsNaN(y)) return;
-
-                // 拔掉副屏后不能飘到看不见的地方：必须与某个屏幕工作区相交
-                Rectangle r = new Rectangle((int)x, (int)y, Width, Height);
-                if (!IsOnAnyScreen(r))
-                {
-                    Log("saved position off-screen, using corner");
-                    return;
-                }
-                Location = new Point((int)x, (int)y);
-            }
-            catch (Exception ex)
-            {
-                Log("load position failed: " + ex.Message);
-            }
-        }
+        // ── 位置 ───────────────────────────────────────────────────────────
 
         static bool IsOnAnyScreen(Rectangle r)
         {
@@ -754,18 +744,6 @@ namespace IndexFloat
                 if (s.WorkingArea.IntersectsWith(r)) return true;
             }
             return false;
-        }
-
-        void SavePosition()
-        {
-            try
-            {
-                File.WriteAllText(StatePath(), "{\"x\":" + Location.X + ",\"y\":" + Location.Y + "}");
-            }
-            catch (Exception ex)
-            {
-                Log("save position failed: " + ex.Message);
-            }
         }
 
         // ── 全屏检测 ───────────────────────────────────────────────────────

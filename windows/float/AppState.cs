@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -8,21 +10,32 @@ namespace IndexFloat
     /// <summary>
     /// 轮询与状态机。只管「什么时候拉、拉到了什么、要不要退避」，
     /// 不碰绘制 —— 窗口订阅 <see cref="Changed"/> 后自己重画。
+    ///
+    /// v2 起它同时是 `state.json` 的**唯一写者**：窗口位置锚点、已确认的触发集合、
+    /// 本机记录的老化天数、常亮模式，全在这里落盘。窗口不再自己读写文件。
     /// </summary>
     class AppState
     {
         /// <summary>数据超过这个时长就当「过期」，与 notify worker 的 trusted() 同口径。</summary>
         const double StaleHours = 3;
 
+        /// <summary>连续失败到这个次数就以「断开」示人 —— 有数据但连不上，比「过期」更准确。</summary>
+        const int DisconnectedAfter = 3;
+
         readonly ApiClient client;
         readonly Timer timer;
-        readonly HashSet<string> lastTriggered = new HashSet<string>();
+        readonly EventTracker tracker = new EventTracker();
+
+        /// <summary>state.json 的原始根对象。位置锚点可能还是旧格式，交给 Store 解析。</summary>
+        Dictionary<string, object> storeRoot;
 
         FloatSnapshot last;
         int failStreak;
         bool polling;
-        int addedCount;
-        DateTime addedUntilUtc = DateTime.MinValue;
+        bool alwaysOn;
+        int anchorRight;
+        int anchorBottom;
+        List<FloatEvent> pending = new List<FloatEvent>();
 
         /// <summary>数据或状态变了。在 UI 线程上触发。</summary>
         public event EventHandler Changed;
@@ -30,6 +43,8 @@ namespace IndexFloat
         public AppState(string baseUrl)
         {
             client = new ApiClient(baseUrl);
+            LoadStore();
+
             timer = new Timer();
             timer.Tick += delegate(object s, EventArgs e)
             {
@@ -44,6 +59,26 @@ namespace IndexFloat
 
         /// <summary>连续失败次数，供窗口区分「刚断网」与「一直没好」。</summary>
         public int FailStreak { get { return failStreak; } }
+
+        /// <summary>尚未确认的事件。空 = 没有什么新事。</summary>
+        public IList<FloatEvent> Pending { get { return pending; } }
+
+        public int DaysOf(string id) { return tracker.DaysOf(id); }
+
+        public bool IsLong(string id) { return tracker.IsLong(id); }
+
+        /// <summary>常亮模式：不看事件，永远显示胶囊。这是 v1 行为的退路，也是试用的止损开关。</summary>
+        public bool AlwaysOn
+        {
+            get { return alwaysOn; }
+            set
+            {
+                if (alwaysOn == value) return;
+                alwaysOn = value;
+                SaveStore();
+                RaiseChanged();
+            }
+        }
 
         public void Start()
         {
@@ -68,25 +103,76 @@ namespace IndexFloat
         }
 
         /// <summary>
-        /// 数据可信度。snapshot 单独一档（内置快照，不是这次拉的），
-        /// cached 或超 3 小时算「过期」。
+        /// 数据可信度标签。null = 可信。顺序有讲究：
+        /// 快照是「这批数据根本不是这次拉的」，比「连不上」更该先说；
+        /// 有数据但连续失败 3 次 → 「断开」；cached 与超时归为「过期」。
         /// </summary>
-        public string SourceBadge
+        public string Badge
         {
             get
             {
                 if (IsLoading) return null;
                 if (last.WorstSource == "snapshot") return "快照";
+                if (failStreak >= DisconnectedAfter) return "断开";
                 if (last.WorstSource == "cached") return "过期";
                 if (HoursOld() >= StaleHours) return "过期";
                 return null;
             }
         }
 
-        /// <summary>一小时内才显示的新增数，过后回到普通计数。</summary>
-        public int AddedCount
+        /// <summary>数据不可信。不可信时不产生事件、也不接受确认 —— 宁可不报，不报错的。</summary>
+        public bool IsUntrusted { get { return Badge != null; } }
+
+        public bool IsDisconnected { get { return failStreak >= DisconnectedAfter; } }
+
+        // ── 位置锚点（右下角） ─────────────────────────────────────────────
+
+        /// <summary>
+        /// 解析窗口锚点。新格式读 right/bottom；旧格式 {x,y} 按传入的窗口尺寸反推右下角。
+        /// 传尺寸而不是让这里知道 DPI —— DPI 只有窗口知道。
+        /// </summary>
+        public bool TryAnchor(int width, int height, out int right, out int bottom)
         {
-            get { return DateTime.UtcNow < addedUntilUtc ? addedCount : 0; }
+            if (anchorRight > 0 && anchorBottom > 0)
+            {
+                right = anchorRight;
+                bottom = anchorBottom;
+                return true;
+            }
+            return Store.TryAnchor(storeRoot, width, height, out right, out bottom);
+        }
+
+        public void SetAnchor(int right, int bottom)
+        {
+            if (right <= 0 || bottom <= 0) return;
+            if (anchorRight == right && anchorBottom == bottom) return;
+            anchorRight = right;
+            anchorBottom = bottom;
+            SaveStore();
+        }
+
+        // ── 确认 ───────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// 确认。不可信或还没数据时是空操作 —— 断网期间确认会把真实变化永久吞掉。
+        /// 窗口仍然会收起，那由调用方决定。
+        /// </summary>
+        public void Acknowledge()
+        {
+            if (IsLoading || last == null || IsUntrusted) return;
+            tracker.Acknowledge(last.Rows);
+            pending = tracker.Update(last.Rows);
+            SaveStore();
+            RaiseChanged();
+        }
+
+        /// <summary>误确认的退路：让当前触发全部重新变成未确认事件。</summary>
+        public void Relight()
+        {
+            tracker.Relight();
+            if (last != null && !IsLoading) pending = tracker.Update(last.Rows);
+            SaveStore();
+            RaiseChanged();
         }
 
         double HoursOld()
@@ -105,29 +191,18 @@ namespace IndexFloat
                 FloatForm.Log("poll got " + json.Length + " bytes");
                 FloatSnapshot snap = client.Parse(json);
 
-                // 触发集合的差集 = 新增。只在「上一次有数据」时比较，
-                // 否则首次启动会把全部触发当成新增。
-                HashSet<string> now = new HashSet<string>();
-                foreach (IndexRow r in snap.Rows)
-                    if (r.Actionable) now.Add(r.Id);
-
-                if (last != null && last.Rows != null)
-                {
-                    int add = 0;
-                    foreach (string id in now)
-                        if (!lastTriggered.Contains(id)) add++;
-                    if (add > 0)
-                    {
-                        addedCount = add;
-                        addedUntilUtc = DateTime.UtcNow.AddHours(1);
-                    }
-                }
-
-                lastTriggered.Clear();
-                foreach (string id in now) lastTriggered.Add(id);
-
                 last = snap;
                 failStreak = 0;
+
+                // 数据不可信时不判定、沿用上次事件集（与 notify 的 trusted() 同口径）。
+                // 否则「源挂了退到快照」会被当成一次真实的触发变化，报出假信号。
+                if (!IsUntrusted)
+                {
+                    bool firstRun = tracker.Acked == null;
+                    pending = tracker.Update(snap.Rows);
+                    // 首次运行把当前集合记为已确认，要落盘一次，否则重启后又当成新增
+                    if (firstRun) SaveStore();
+                }
             }
             catch (Exception ex)
             {
@@ -195,6 +270,53 @@ namespace IndexFloat
         {
             EventHandler h = Changed;
             if (h != null) h(this, EventArgs.Empty);
+        }
+
+        // ── state.json ─────────────────────────────────────────────────────
+
+        static string StorePath()
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "index-deviation-float");
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "state.json");
+        }
+
+        void LoadStore()
+        {
+            try
+            {
+                string p = StorePath();
+                if (!File.Exists(p)) return;
+                storeRoot = Json.AsObj(Json.Parse(File.ReadAllText(p)));
+                if (storeRoot == null) return;
+                alwaysOn = Json.GetBool(storeRoot, "alwaysOn", false);
+                tracker.LoadFragment(storeRoot);
+            }
+            catch (Exception ex)
+            {
+                FloatForm.Log("load state failed: " + ex.Message);
+            }
+        }
+
+        void SaveStore()
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"right\":").Append(anchorRight)
+                  .Append(",\"bottom\":").Append(anchorBottom)
+                  .Append(",\"alwaysOn\":").Append(alwaysOn ? "true" : "false")
+                  .Append(',')
+                  .Append(tracker.ToFragment())
+                  .Append('}');
+                File.WriteAllText(StorePath(), sb.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                FloatForm.Log("save state failed: " + ex.Message);
+            }
         }
     }
 }

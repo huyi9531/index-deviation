@@ -26,6 +26,9 @@ namespace IndexFloat
             TestNumbers();
             TestMalformed();
             TestRealPayloadShape();
+            TestEventTracker();
+            TestAges();
+            TestStore();
 
             lines.Add(failed == 0 ? "PASS" : "FAIL (" + failed + " 项)");
             Write();
@@ -108,6 +111,138 @@ namespace IndexFloat
             Dictionary<string, object> f = Json.AsObj(flags[0]);
             Check("payload.flag-triggered", Json.GetBool(f, "triggered", false));
             Check("payload.flag-threshold", Json.GetNum(f, "threshold", 0) == 4);
+        }
+
+        // ── 事件 / 老化 / 状态文件（v2 暗驾驶舱） ────────────────────
+
+        static IndexRow Row(string id, bool actionable, string side, double dev, string date)
+        {
+            IndexRow r = new IndexRow();
+            r.Id = id;
+            r.Name = id;
+            r.Actionable = actionable;
+            r.TriggeredSide = side;
+            r.BindingDev = dev;
+            r.Dev60 = dev;
+            r.Dev200 = dev;
+            r.Date = date;
+            return r;
+        }
+
+        /// <summary>
+        /// 事件 = 触发集合的对称差。这几条锁住的是「状态」与「事件」的分界：
+        /// 同集合反复轮询不得产生事件，否则每次刷新都会亮一次。
+        /// </summary>
+        static void TestEventTracker()
+        {
+            const string D1 = "20260101";
+            const string D2 = "20260102";
+
+            // 首次运行：把当前集合当作已确认，不产生事件
+            EventTracker t = new EventTracker();
+            List<FloatEvent> ev = t.Update(new IndexRow[] { Row("a", true, "down", -11, D1) });
+            Check("event.first-run", ev.Count == 0);
+            Check("event.first-run-acked", t.Acked != null && t.Acked.Contains("a"));
+
+            // 新增
+            ev = t.Update(new IndexRow[] {
+                Row("a", true, "down", -11, D2),
+                Row("b", true, "down", -9, D2),
+            });
+            Check("event.added", ev.Count == 1 && ev[0].Kind == "add" && ev[0].Id == "b");
+
+            // 未确认时反复轮询：事件不增多也不消失（它不是「一次性脉冲」）
+            ev = t.Update(new IndexRow[] {
+                Row("a", true, "down", -11, D2),
+                Row("b", true, "down", -9, D2),
+            });
+            Check("event.stable", ev.Count == 1 && ev[0].Id == "b");
+
+            // 解除
+            EventTracker t2 = new EventTracker();
+            t2.Update(new IndexRow[] {
+                Row("a", true, "down", -11, D1),
+                Row("b", true, "down", -9, D1),
+            });
+            ev = t2.Update(new IndexRow[] { Row("a", true, "down", -11, D2) });
+            Check("event.cleared", ev.Count == 1 && ev[0].Kind == "clear" && ev[0].Id == "b");
+
+            // 混合：两条新增 + 一条解除，add 在前、按 |dev| 降序
+            EventTracker t3 = new EventTracker();
+            t3.Update(new IndexRow[] { Row("x", true, "down", -3, D1) });
+            ev = t3.Update(new IndexRow[] {
+                Row("a", true, "down", -5, D2),
+                Row("b", true, "down", -9, D2),
+            });
+            int adds = 0, clears = 0;
+            foreach (FloatEvent e in ev)
+            {
+                if (e.Kind == "add") adds++;
+                if (e.Kind == "clear") clears++;
+            }
+            Check("event.multi", ev.Count == 3 && adds == 2 && clears == 1);
+            Check("event.order", ev.Count == 3 && ev[0].Id == "b" && ev[1].Id == "a" && ev[2].Kind == "clear");
+
+            // 确认后同一批数据不再产生事件
+            t3.Acknowledge(new IndexRow[] {
+                Row("a", true, "down", -5, D2),
+                Row("b", true, "down", -9, D2),
+            });
+            ev = t3.Update(new IndexRow[] {
+                Row("a", true, "down", -5, D2),
+                Row("b", true, "down", -9, D2),
+            });
+            Check("ack.clears", ev.Count == 0);
+        }
+
+        /// <summary>
+        /// 老化按「数据末日」计交易日：同一根 K 线重复轮询不能加天，
+        /// 否则一天开 6 次轮询就会把 10 天熬成 2 天。
+        /// </summary>
+        static void TestAges()
+        {
+            const string D1 = "20260101";
+            const string D2 = "20260102";
+
+            EventTracker t = new EventTracker();
+            t.Update(new IndexRow[] { Row("a", true, "down", -11, D1) });
+            Check("age.first", t.DaysOf("a") == 1);
+
+            t.Update(new IndexRow[] { Row("a", true, "down", -11, D2) });
+            Check("age.inc", t.DaysOf("a") == 2);
+
+            t.Update(new IndexRow[] { Row("a", true, "down", -11, D2) });
+            Check("age.same-day", t.DaysOf("a") == 2);
+
+            t.Update(new IndexRow[] { Row("a", false, null, -11, D2) });
+            Check("age.reset", t.DaysOf("a") == 0);
+        }
+
+        static void TestStore()
+        {
+            int right, bottom;
+
+            Dictionary<string, object> legacy = Json.AsObj(Json.Parse("{\"x\":100,\"y\":200}"));
+            Check("store.legacy",
+                Store.TryAnchor(legacy, 252, 40, out right, out bottom) && right == 352 && bottom == 240);
+
+            Dictionary<string, object> current = Json.AsObj(Json.Parse("{\"right\":800,\"bottom\":600}"));
+            Check("store.new",
+                Store.TryAnchor(current, 252, 40, out right, out bottom) && right == 800 && bottom == 600);
+
+            EventTracker t = new EventTracker();
+            t.Acked = new HashSet<string>();
+            t.Acked.Add("a");
+            Age age = new Age();
+            age.Since = "20260101";
+            age.Days = 3;
+            age.Last = "20260105";
+            t.Ages["a"] = age;
+
+            EventTracker back = new EventTracker();
+            back.LoadFragment(Json.AsObj(Json.Parse("{" + t.ToFragment() + "}")));
+            Check("tracker.roundtrip",
+                back.Acked != null && back.Acked.Contains("a") && back.DaysOf("a") == 3);
         }
 
         // ── 断言辅助 ──────────────────────────────────────────────────────

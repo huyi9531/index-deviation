@@ -291,6 +291,8 @@ namespace IndexFloat
             int h = Px(LogicalHeight());
             ClientSize = new Size(w, h);
 
+            ApplyShape();
+
             int right, bottom;
             if (!state.TryAnchor(w, h, out right, out bottom))
             {
@@ -298,6 +300,37 @@ namespace IndexFloat
                 return;
             }
             PlaceAt(right, bottom);
+        }
+
+        float RadiusPx()
+        {
+            return Px(mode == Mode.Dark ? 6f : 10f);
+        }
+
+        /// <summary>
+        /// 把窗口裁成「三个圆角 + 右下直角」。
+        ///
+        /// 只把自绘路径改掉是不够的：圆角之外的三角形区域仍会被 BackColor 填成深色，
+        /// 看着是方的（v1 就是这样，凑巧没被发现）。要真圆角就得设 Region 裁剪，
+        /// 同时关掉 Win11 给无边框窗口自动加的圆角，否则右下那个直角又会被系统磨圆。
+        ///
+        /// Region 算错的后果是整个窗口不可见且不报错，所以这里先验一下路径尺寸再设。
+        /// </summary>
+        void ApplyShape()
+        {
+            Region next = null;
+            using (GraphicsPath path = BuildPath(new Rectangle(0, 0, Width, Height), RadiusPx()))
+            {
+                RectangleF b = path.GetBounds();
+                bool sane = path.PointCount > 3
+                    && b.Width >= Width * 0.9f
+                    && b.Height >= Height * 0.9f;
+                if (sane) next = new Region(path);
+                else Log("shape skipped: path bounds " + b);
+            }
+            Region old = Region;
+            Region = next;
+            if (old != null) old.Dispose();
         }
 
         void PlaceAt(int right, int bottom)
@@ -458,8 +491,8 @@ namespace IndexFloat
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            // 直角：贴着屏幕角落时不能留圆角缺口，否则「停在边缘」看着还是悬着的
-            using (GraphicsPath path = RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), 0f))
+            // 三个圆角 + 右下直角：贴着屏幕角落时右下角不留缺口，其余三个角维持原来的观感
+            using (GraphicsPath path = BuildPath(new Rectangle(0, 0, Width - 1, Height - 1), RadiusPx()))
             using (SolidBrush fill = new SolidBrush(Color.FromArgb(242, 13, 15, 17)))
             using (Pen border = new Pen(Color.FromArgb(19, 255, 255, 255), 1f))
             {
@@ -937,6 +970,7 @@ namespace IndexFloat
             }
         }
 
+        /// <summary>四角都圆 —— 详情卡用，它不贴屏幕边。</summary>
         static GraphicsPath RoundRect(Rectangle r, float radius)
         {
             GraphicsPath path = new GraphicsPath();
@@ -950,6 +984,27 @@ namespace IndexFloat
             path.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
             path.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
             path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
+            path.CloseFigure();
+            return path;
+        }
+
+        /// <summary>
+        /// 左上 / 右上 / 左下 圆角，右下直角。半径按逻辑像素给，内部乘 scale。
+        /// </summary>
+        static GraphicsPath BuildPath(Rectangle r, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float d = radius * 2f;
+            if (d <= 0f || r.Width <= d * 1.5f || r.Height <= d * 1.5f)
+            {
+                path.AddRectangle(r);
+                return path;
+            }
+            path.AddArc(r.X, r.Y, d, d, 180f, 90f);                    // 左上：左中 → 上中
+            path.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);            // 右上：上中 → 右中
+            path.AddLine(r.Right, r.Y + d / 2f, r.Right, r.Bottom);    // 右边到底（直角）
+            path.AddLine(r.Right, r.Bottom, r.X + d / 2f, r.Bottom);   // 底边向左
+            path.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);            // 左下：底中 → 左中
             path.CloseFigure();
             return path;
         }

@@ -632,9 +632,11 @@ windows/float/
 11. **点击注入用 `PostMessage` 而不是 `mouse_event`**：自动化环境里真实鼠标事件会被
     前台窗口吞掉，测出来「点没反应」却分不清是我们的代码还是注入失败。但**拖动**必须
     移动真实光标（`SetCursorPos`）—— `OnMouseMove` 读的是 `Cursor.Position`，只发消息拖不动
-12. **Win11 会给无边框窗口自动加圆角**：想贴屏幕角落就用直角，必须显式
-    `DwmSetWindowAttribute(hwnd, 33, DWMWCP_DONOTROUND)`；只把自绘的 `GraphicsPath`
-    改成矩形，系统那一层仍会把四角裁出缺口。Win10 没有这个属性，调用失败即直角
+12. **窗口形状必须靠 `Region` 裁，不能只改自绘路径**：只改 `GraphicsPath` 的话，圆角
+    之外的三角形会被 `BackColor` 填成深色，看着仍是方的（v1 一直是这样，没人发现）。
+    现在裁成「三个圆角 + 右下直角」，还要显式 `DwmSetWindowAttribute(33, DWMWCP_DONOTROUND)`，
+    否则 Win11 会再给右下角磨一次圆。`Region` 算错的后果是**整个窗口不可见且不报错**，
+    所以设之前先验路径尺寸（Bounds 必须覆盖窗口 90% 以上）
 
 ### 修改与验证流程
 

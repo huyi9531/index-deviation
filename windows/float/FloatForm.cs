@@ -26,8 +26,6 @@ namespace IndexFloat
         const int CollapsedHeight = 40;
         const int DarkWidth = 40;
         const int DarkHeight = 24;
-        const float CornerRadius = 10f;
-        const float DarkRadius = 6f;
         const int HeaderHeight = 38;   // 展开后头部高度
         const int RowHeight = 26;
         const int FooterHeight = 25;
@@ -60,7 +58,7 @@ namespace IndexFloat
         ToolStripMenuItem miAlwaysOn;
 
         float scale = 1f;
-        bool rounded;
+        bool square;
         Mode mode = Mode.Dark;
 
         // 暗态记号：把 exe 自带的 ico 预渲染成位图，画的时候只做一次 DrawImage
@@ -250,8 +248,8 @@ namespace IndexFloat
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            rounded = TryEnableDwmRound();
-            Log("shown visible=" + Visible + " rounded=" + rounded + " hwnd=" + Handle + " rect=" + Bounds);
+            square = DisableDwmRound();
+            Log("shown visible=" + Visible + " square=" + square + " hwnd=" + Handle + " rect=" + Bounds);
             state.Start();
 
             fsTimer = new Timer();
@@ -396,7 +394,13 @@ namespace IndexFloat
             // 手抖也算点击：位移不到 3 逻辑像素不当作拖动
             if (!dragMoved && Math.Abs(dx) + Math.Abs(dy) < Px(3)) return;
             dragMoved = true;
-            Location = new Point(dragWindowStart.X + dx, dragWindowStart.Y + dy);
+
+            // 夹在当前屏幕的工作区内：可以一路拖到右下角贴着边停住，但拖不出去。
+            // 用光标所在屏幕（而不是窗口起始屏幕），跨屏拖拽时才会跟到目标屏上。
+            Rectangle wa = Screen.FromPoint(now).WorkingArea;
+            int x = Math.Max(wa.Left, Math.Min(dragWindowStart.X + dx, wa.Right - Width));
+            int y = Math.Max(wa.Top, Math.Min(dragWindowStart.Y + dy, wa.Bottom - Height));
+            Location = new Point(x, y);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -454,8 +458,8 @@ namespace IndexFloat
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            float radius = mode == Mode.Dark ? DarkRadius : CornerRadius;
-            using (GraphicsPath path = RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), Px(radius)))
+            // 直角：贴着屏幕角落时不能留圆角缺口，否则「停在边缘」看着还是悬着的
+            using (GraphicsPath path = RoundRect(new Rectangle(0, 0, Width - 1, Height - 1), 0f))
             using (SolidBrush fill = new SolidBrush(Color.FromArgb(242, 13, 15, 17)))
             using (Pen border = new Pen(Color.FromArgb(19, 255, 255, 255), 1f))
             {
@@ -913,13 +917,18 @@ namespace IndexFloat
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-        const int DWMWCP_ROUND = 2;
+        const int DWMWCP_DONOTROUND = 1;
 
-        bool TryEnableDwmRound()
+        /// <summary>
+        /// 明确要求直角。Win11 会给无边框窗口自动加圆角，光把自绘的 GraphicsPath 改成矩形
+        /// 还不够 —— 系统那一层不关掉，贴边时四角仍会被裁出缺口。
+        /// Win10 没有这个属性，调用失败即返回 false，本来就是直角。
+        /// </summary>
+        bool DisableDwmRound()
         {
             try
             {
-                int pref = DWMWCP_ROUND;
+                int pref = DWMWCP_DONOTROUND;
                 return DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int)) == 0;
             }
             catch (Exception)

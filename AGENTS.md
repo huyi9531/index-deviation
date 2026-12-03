@@ -630,7 +630,11 @@ windows/float/
 10. **自动化验浮窗不能用 `Process.MainWindowHandle`**：它是 `WS_EX_TOOLWINDOW` +
     `ShowInTaskbar=false`，那个属性返回 0，会误判成「窗口没显示」。按 pid 枚举顶层窗口
 11. **点击注入用 `PostMessage` 而不是 `mouse_event`**：自动化环境里真实鼠标事件会被
-    前台窗口吞掉，测出来「点没反应」却分不清是我们的代码还是注入失败
+    前台窗口吞掉，测出来「点没反应」却分不清是我们的代码还是注入失败。但**拖动**必须
+    移动真实光标（`SetCursorPos`）—— `OnMouseMove` 读的是 `Cursor.Position`，只发消息拖不动
+12. **Win11 会给无边框窗口自动加圆角**：想贴屏幕角落就用直角，必须显式
+    `DwmSetWindowAttribute(hwnd, 33, DWMWCP_DONOTROUND)`；只把自绘的 `GraphicsPath`
+    改成矩形，系统那一层仍会把四角裁出缺口。Win10 没有这个属性，调用失败即直角
 
 ### 修改与验证流程
 

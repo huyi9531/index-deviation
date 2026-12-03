@@ -64,4 +64,4 @@ $bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
 $g.Dispose()
 $bmp.Dispose()
 
-Write-Output "$Out ${w}x${hgt}"
+Write-Output "$Out ${w}x${hgt} rect=$($r.Left),$($r.Top)-$($r.Right),$($r.Bottom)"

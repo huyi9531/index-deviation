@@ -1,78 +1,86 @@
-"""把仪表图形渲染成多尺寸 PNG 与 .ico。
+"""把温度计图形渲染成多尺寸 .ico 与浮窗暗态用的 Logo.png。
 
-选仪表那个方向：半圆刻度 + 一根偏左的指针。指针偏左 = 低位，偏右 = 高位，
-不依赖颜色也能看懂方向。
+为什么是温度计：产品自己的分档词表就是 cold / cool / neutral / warm / hot，
+温度计是这张词表的实物版；而且它不是「炒股 App 都用仪表盘」那个平均值。
+（四个物象做过实机对比：仪表在 50px 太挤、牛头只代表涨、天平细线糊成一团，
+ 详见 .agents/ledger.md 与 git log。）
 
 关键做法：
-- 4 倍超采样（1024 画完再缩），Pillow 的 arc 没有抗锯齿，直接画 256 会有毛边
-- 深色圆角底 + 亮色刻度，这样在浅色和深色桌面上都看得清
-- 同时导出透明底版本，方便以后放到标题栏之类的地方
+- 先按 8 倍画再降采样。Pillow 的圆角矩形/椭圆直接画 16px 会有硬毛边，
+  16px 这一档尤其明显（管子的两条边能不能立住全靠这一步）。
+- 几何按 256 单位网格写死，改比例只改下面那组常量。
+- .ico 那一版**带**圆角底（资源管理器/任务栏里就是一个成形的小方块）；
+  Logo.png 那一版**不带**圆角 —— 浮窗暗态由 Window Region 裁「三圆角 + 右下直角」，
+  底图的圆角比 Region 小的话，角上会漏出桌面。
+
+用法：python make-logo.py   （或从仓库根目录 python windows/float/make-logo.py）
 """
 import os
-import sys
 from PIL import Image, ImageDraw
 
 OUT = os.path.dirname(os.path.abspath(__file__))
-S = 1024  # 超采样画布
+S = 8                          # 超采样倍率
 
-INK = (230, 226, 218, 255)     # #E6E2DA
-GREEN = (62, 176, 124, 255)    # #3EB07C
-RED = (222, 106, 92, 255)      # #DE6A5C
-TRACK = (58, 66, 78, 255)      # 未占用的刻度
-BG = (22, 25, 29, 255)         # #16191D
-BORDER = (44, 50, 58, 255)
+BG = (18, 21, 26, 255)         # #12151a
+GLASS = (239, 236, 228, 255)   # 玻璃/外壳
+MERCURY = (208, 138, 46, 255)  # 琥珀，与站点的 --color-amber 同族
+
+# 256 单位网格上的关键尺寸
+TUBE_W, TUBE_TOP, TUBE_R = 52, 40, 26
+BULB_R = 46
+CORE_W, CORE_TOP, CORE_R = 26, 116, 30
 
 
-def draw(with_background: bool) -> Image.Image:
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+def draw(size: int, rounded: bool) -> Image.Image:
+    n = size * S
+    k = n / 256.0
+    img = Image.new("RGBA", (n, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    k = S / 48.0
 
-    if with_background:
-        r = int(S * 0.2)
-        d.rounded_rectangle([0, 0, S - 1, S - 1], radius=r, fill=BG, outline=BORDER, width=max(1, int(1.2 * k)))
+    if rounded:
+        d.rounded_rectangle([0, 0, n - 1, n - 1], radius=int(56 * k), fill=BG)
+    else:
+        d.rectangle([0, 0, n, n], fill=BG)
 
-    cx, cy, rad = 24 * k, 34 * k, 17 * k
-    w = max(2, int(2.5 * k))
-    box = [cx - rad, cy - rad, cx + rad, cy + rad]
+    cx = n / 2.0
+    tw, top, tr = TUBE_W * k, TUBE_TOP * k, TUBE_R * k
+    br = BULB_R * k
+    bulb_cy = (n - br) - 10 * k
 
-    # 上半圆分三段：左绿（低位）— 中灰（常态）— 右红（高位）
-    # Pillow 的角度以 3 点钟为 0、顺时针增加，所以上半圆是 180→360
-    d.arc(box, start=180, end=232, fill=GREEN, width=w)
-    d.arc(box, start=232, end=308, fill=TRACK, width=w)
-    d.arc(box, start=308, end=360, fill=RED, width=w)
+    # 玻璃：先管后球，球盖住接缝
+    d.rounded_rectangle([cx - tw / 2, top, cx + tw / 2, bulb_cy], radius=tr, fill=GLASS)
+    d.ellipse([cx - br, bulb_cy - br, cx + br, bulb_cy + br], fill=GLASS)
 
-    # 指针：偏左 45°，指向绿区
-    tipx, tipy = 15.2 * k, 22.4 * k
-    d.line([(cx, cy), (tipx, tipy)], fill=INK, width=max(2, int(2.2 * k)))
-    # 两端补圆头（Pillow 的 line 没有 cap）
-    for (px, py, pr) in [(tipx, tipy, 1.5), (cx, cy, 2.8)]:
-        d.ellipse([px - pr * k, py - pr * k, px + pr * k, py + pr * k], fill=INK)
+    # 水银：管芯 + 球芯
+    cw, ctop, cr = CORE_W * k, CORE_TOP * k, CORE_R * k
+    d.rounded_rectangle([cx - cw / 2, ctop, cx + cw / 2, bulb_cy], radius=cr / 2, fill=MERCURY)
+    d.ellipse([cx - cr, bulb_cy - cr, cx + cr, bulb_cy + cr], fill=MERCURY)
 
-    return img
+    return img.resize((size, size), Image.LANCZOS)
 
 
-def main():
-    big_bg = draw(True)
-    big_clear = draw(False)
+SIZES = [16, 24, 32, 48, 64, 128, 256]
 
-    # 预览用 PNG（256）
-    big_bg.resize((256, 256), Image.Resampling.LANCZOS).save(os.path.join(OUT, "logo-gauge-256.png"))
-    big_clear.resize((256, 256), Image.Resampling.LANCZOS).save(os.path.join(OUT, "logo-gauge-256-clear.png"))
+frames = [draw(s, True) for s in SIZES]
+frames[-1].save(os.path.join(OUT, "IndexFloat.ico"), sizes=[(s, s) for s in SIZES])
 
-    # Windows 图标：多尺寸打包，Pillow 会从 256 逐级缩
-    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    big_bg.save(os.path.join(OUT, "IndexFloat.ico"), sizes=sizes)
+draw(512, False).save(os.path.join(OUT, "Logo.png"))
 
-    # 顺手给一张 24px 的放大对照，确认小尺寸没糊
-    small = big_bg.resize((24, 24), Image.Resampling.LANCZOS)
-    small.resize((240, 240), Image.Resampling.NEAREST).save(os.path.join(OUT, "logo-gauge-24-zoom.png"))
-
-    print("ok")
-    for name in ["logo-gauge-256.png", "logo-gauge-256-clear.png", "IndexFloat.ico", "logo-gauge-24-zoom.png"]:
-        p = os.path.join(OUT, name)
-        print(f"  {name:<28} {os.path.getsize(p):>6} bytes")
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+# 检视图：各档真实尺寸 + 16px 放大 8 倍（改完几何先看这张）
+ladder = Image.new("RGB", (760, 330), (10, 12, 14))
+x = 20
+for s in SIZES[:-1]:
+    im = draw(s, True)
+    ladder.paste(im, (x, 40 + (128 - s)), im)
+    x += s + 24
+big = draw(128, True)
+ladder.paste(big, (620, 40), big)
+zoom = draw(16, True).resize((128, 128), Image.NEAREST)
+ladder.paste(zoom, (20, 190), zoom)
+# 检视图只是给自己看的产物：目录建不出来就跳过，不能因为它把正式产物弄失败
+try:
+    os.makedirs(os.path.join(OUT, "logo"), exist_ok=True)
+    ladder.save(os.path.join(OUT, "logo", "ladder.png"))
+    print("IndexFloat.ico / Logo.png / logo/ladder.png")
+except OSError as exc:
+    print("IndexFloat.ico / Logo.png（检视图跳过：%s）" % exc)

@@ -36,3 +36,9 @@ windows/float/shot-*.png
 windows/float/*.pdb
 windows/float/logo-gauge-*.png
 windows/float/icon-from-exe.png
+
+# LOGO 探索过程的中间产物（AI 出图、截图、对比表），可随时重生成
+windows/float/logo/gen
+windows/float/logo/shots
+windows/float/logo/*.html
+windows/float/logo/*.png

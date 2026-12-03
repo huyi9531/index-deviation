@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -15,7 +16,7 @@ namespace IndexFloat
     /// 为什么不用控件树（Label/Panel 拼）：十行、每行三段文字，控件版本会产生十几份
     /// 句柄和重绘区域，展开收起时闪烁明显；自绘只有一次 OnPaint，改一个数字就重画。
     ///
-    /// v2「暗驾驶舱」：三个态 —— 暗（40×24，只有记号）/ 亮（252×40，一条事件）/
+    /// v2「暗驾驶舱」：三个态 —— 暗（40×40，整块就是 logo）/ 亮（252×40，一条事件）/
     /// 展开（十行）。默认是暗的，只有「触发集合变了」或者「数据不可信」才点亮，
     /// 点击即确认（点完回暗）。轮播已删除：边缘动效是注意捕获，不是平静。
     /// </summary>
@@ -24,8 +25,9 @@ namespace IndexFloat
         // 设计尺寸，全部是 96 DPI 下的逻辑像素；实际像素 = 逻辑 * scale
         const int BaseWidth = 252;
         const int CollapsedHeight = 40;
+        // 暗态是 1:1 —— 整块就是 logo 本身，不再是一条药丸里塞个 16px 记号
         const int DarkWidth = 40;
-        const int DarkHeight = 24;
+        const int DarkHeight = 40;
         const int HeaderHeight = 38;   // 展开后头部高度
         const int RowHeight = 26;
         const int FooterHeight = 25;
@@ -63,7 +65,6 @@ namespace IndexFloat
 
         // 暗态记号：把 exe 自带的 ico 预渲染成位图，画的时候只做一次 DrawImage
         Bitmap markBmp;
-        ImageAttributes markAttr;
 
         // 详情卡：点了哪一行（-1 = 不显示）
         int detailIndex = -1;
@@ -223,21 +224,16 @@ namespace IndexFloat
         {
             try
             {
-                Icon ico = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-                if (ico == null) return;
-                Bitmap bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb);
-                using (Graphics g = Graphics.FromImage(bmp))
+                // 从嵌入资源取 Logo.png（/resource:Logo.png），不走 ico 的帧：
+                // ico 里 256 那一帧是 PNG 压缩存储，.NET Framework 的 Icon 读得了却画不出来
+                // （DrawIcon 报「参数 picture 必须是可用作 Icon 的图片」），实测踩过。
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Logo.png"))
                 {
-                    g.Clear(Color.Transparent);
-                    g.DrawIcon(ico, new Rectangle(0, 0, 32, 32));
+                    if (s == null) { Log("logo resource missing"); return; }
+                    using (Image img = Image.FromStream(s))
+                        markBmp = new Bitmap(img);
                 }
-                ico.Dispose();
-                markBmp = bmp;
-
-                ColorMatrix cm = new ColorMatrix();
-                cm.Matrix33 = 0.82f;
-                markAttr = new ImageAttributes();
-                markAttr.SetColorMatrix(cm);
+                // 不再压透明度：logo 自带深底，「不该抢眼」由它自己的暗色承担
             }
             catch (Exception ex)
             {
@@ -282,7 +278,7 @@ namespace IndexFloat
         // ── 布局 ───────────────────────────────────────────────────────────
 
         /// <summary>
-        /// 三态尺寸切换。锚点是**右下角**：暗态 40×24 与亮态 252×40 之间切换时，
+        /// 三态尺寸切换。锚点是**右下角**：暗态 40×40 与亮态 252×40 之间切换时，
         /// 只有左/上边缘在动，右下角纹丝不动 —— 否则整块会往右挤一下。
         /// </summary>
         void ApplyLayout()
@@ -481,6 +477,14 @@ namespace IndexFloat
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
+            // 暗态：1:1 正方形，整块就是 logo，不画底板也不画描边
+            // （圆角仍由 ApplyShape 的 Region 裁出来）
+            if (mode == Mode.Dark)
+            {
+                PaintMark(g);
+                return;
+            }
+
             // 三个圆角 + 右下直角：贴着屏幕角落时右下角不留缺口，其余三个角维持原来的观感
             using (GraphicsPath path = BuildPath(new Rectangle(0, 0, Width - 1, Height - 1), RadiusPx()))
             using (SolidBrush fill = new SolidBrush(Color.FromArgb(242, 13, 15, 17)))
@@ -490,30 +494,28 @@ namespace IndexFloat
                 g.DrawPath(border, path);
             }
 
-            if (mode == Mode.Dark)
-            {
-                PaintMark(g);
-                return;
-            }
-
             PaintHeader(g);
             if (mode == Mode.Expanded) PaintRows(g);
             PaintDetail(g);
         }
 
+        /// <summary>
+        /// 暗态：把 logo 铺满整个 1:1 的窗口。圆角由窗口 Region 负责，这里只管画满。
+        /// </summary>
         void PaintMark(Graphics g)
         {
-            if (markBmp != null && markAttr != null)
+            if (markBmp != null)
             {
-                int size = Px(16);
-                Rectangle dst = new Rectangle((Width - size) / 2, (Height - size) / 2, size, size);
-                g.DrawImage(
-                    markBmp, dst, 0, 0, markBmp.Width, markBmp.Height,
-                    GraphicsUnit.Pixel, markAttr);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.DrawImage(markBmp, new Rectangle(0, 0, Width, Height));
                 return;
             }
 
-            // 兜底：空心圆 + 一根横线（仪表盘的抽象）
+            // 兜底（取不到图标）：深底 + 空心圆 + 一根横线，至少不留一个透明洞
+            using (SolidBrush bg = new SolidBrush(Color.FromArgb(242, 13, 15, 17)))
+                g.FillRectangle(bg, 0, 0, Width, Height);
+
             int d = Px(11);
             Rectangle ring = new Rectangle((Width - d) / 2, (Height - d) / 2, d, d);
             float pw = Math.Max(1f, Px(1f));
@@ -1022,7 +1024,6 @@ namespace IndexFloat
                 if (fsTimer != null) fsTimer.Dispose();
                 if (menu != null) menu.Dispose();
                 if (markBmp != null) markBmp.Dispose();
-                if (markAttr != null) markAttr.Dispose();
             }
             base.Dispose(disposing);
         }

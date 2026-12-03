@@ -269,7 +269,15 @@ namespace IndexFloat
 
         int LogicalHeight()
         {
-            if (mode == Mode.Expanded) return HeaderHeight + RowHeight * MaxRows + FooterHeight;
+            if (mode == Mode.Expanded)
+            {
+                // 行数决定高度：数据还没到时只开一条头部，不摆一个空黑框
+                int rows = 0;
+                if (state.Last != null && state.Last.Rows != null)
+                    rows = Math.Min(state.Last.Rows.Count, MaxRows);
+                if (rows == 0) return CollapsedHeight;
+                return HeaderHeight + rows * RowHeight + FooterHeight;
+            }
             return mode == Mode.Dark ? DarkHeight : CollapsedHeight;
         }
 
@@ -325,7 +333,13 @@ namespace IndexFloat
 
         void RecomputeMode()
         {
-            if (mode == Mode.Expanded) return;   // 用户拉开的，不因为数据刷新而自己跳回去
+            if (mode == Mode.Expanded)
+            {
+                // 展开态的尺寸取决于行数：数据从无到有时要长高。
+                // 只在高度真的变了时才重排，否则每轮轮询都会把拖到边上的窗口夹回来一次。
+                if (Px(LogicalHeight()) != Height) ApplyLayout();
+                return;
+            }
             Mode want = Derived();
             if (want == mode) return;
             mode = want;

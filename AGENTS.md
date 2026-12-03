@@ -69,6 +69,7 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 | `node .smoke/calibrate.mjs` | 行动水位标定（**只读**，不写 registry）：默认出报告，`--check` 与 registry 对拍，`--grade-current` 给现有值定级，`--scenarios` 换门槛看剩多少格 |
 | `node .smoke/contrast.mjs` | 「偏离度 vs 等频纯跌幅」对照表（`/method` 的 03.5 小节由它生成，改数据后重跑并更新那张静态表） |
 | `node .smoke/check-calendar.mjs` | 「哪根 K 线算收盘了」的纯函数自检（**离线**，19 条断言，毫秒级） |
+| `node .smoke/check-grades.mjs` | 证据级别取「实际触发的那条水位」的自检（**离线**，7 条断言，含一条旧路径的对照组） |
 | `node .smoke/check-sources.mjs` | 数据源自检（**联网**，60 条断言）：覆盖矩阵 + 跨源数值一致性 + 占位行过滤 + 合并校验；`SKIP_SLOW=1` 只跑纯函数部分 |
 | `node .smoke/notify-check.mjs` | 通知 worker 自检（**全程离线**，两轮二十场景断言，约 3 分钟） |
 | `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |

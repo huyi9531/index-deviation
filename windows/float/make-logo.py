@@ -27,8 +27,13 @@ MERCURY = (208, 138, 46, 255)  # 琥珀，与站点的 --color-amber 同族
 
 # 256 单位网格上的关键尺寸
 TUBE_W, TUBE_TOP, TUBE_R = 52, 40, 26
+BULB_BOTTOM = 246          # 球泡下沿
 BULB_R = 46
 CORE_W, CORE_TOP, CORE_R = 26, 116, 30
+
+# 整体缩放：标记在画布里先按这个比例缩，再垂直居中。
+# 用户反馈「温度计大了一点点」，调小只动这一个数（0.92 ≈ 四周各留出 4% 的余量）。
+MARK_SCALE = 0.92
 
 
 def draw(size: int, rounded: bool) -> Image.Image:
@@ -43,16 +48,22 @@ def draw(size: int, rounded: bool) -> Image.Image:
         d.rectangle([0, 0, n, n], fill=BG)
 
     cx = n / 2.0
-    tw, top, tr = TUBE_W * k, TUBE_TOP * k, TUBE_R * k
-    br = BULB_R * k
-    bulb_cy = (n - br) - 10 * k
+    m = k * MARK_SCALE
+
+    # 标记（管顶 → 球泡下沿）缩完之后在画布里垂直居中，四周余量因此是对称的
+    span = (BULB_BOTTOM - TUBE_TOP) * m
+    top = (n - span) / 2.0
+    bulb_cy = top + span - BULB_R * m
+    br = BULB_R * m
+    tw, tr = TUBE_W * m, TUBE_R * m
 
     # 玻璃：先管后球，球盖住接缝
     d.rounded_rectangle([cx - tw / 2, top, cx + tw / 2, bulb_cy], radius=tr, fill=GLASS)
     d.ellipse([cx - br, bulb_cy - br, cx + br, bulb_cy + br], fill=GLASS)
 
-    # 水银：管芯 + 球芯
-    cw, ctop, cr = CORE_W * k, CORE_TOP * k, CORE_R * k
+    # 水银：管芯 + 球芯（管芯顶端按它与球心的距离等比缩放，不另设绝对值）
+    cw, cr = CORE_W * m, CORE_R * m
+    ctop = bulb_cy - (BULB_BOTTOM - BULB_R - CORE_TOP) * m
     d.rounded_rectangle([cx - cw / 2, ctop, cx + cw / 2, bulb_cy], radius=cr / 2, fill=MERCURY)
     d.ellipse([cx - cr, bulb_cy - cr, cx + cr, bulb_cy + cr], fill=MERCURY)
 

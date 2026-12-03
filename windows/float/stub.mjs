@@ -39,6 +39,7 @@ const SCENARIOS = {
   mixed: { nasdaq: { side: 'up', dev: 4.6 } },
   quiet2: {},
   snapshot: { hs300: { side: 'down', dev: -11.2 }, source: 'snapshot' },
+  cached: { hs300: { side: 'down', dev: -11.2 }, source: 'cached' },
   stale: { hs300: { side: 'down', dev: -11.2 }, ageHours: 4 },
 }
 

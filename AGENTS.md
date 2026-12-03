@@ -563,7 +563,7 @@ windows/float/
   build.cmd      一行编译（csc /target:winexe /win32icon）
   Program.cs     入口：单实例 Mutex、DPI 感知、--selftest / --dump / --base= / --interval=
   FloatForm.cs   窗口：无边框、TopMost、全自绘、三态（暗/亮/展开）、详情卡、拖动、右键菜单
-  AppState.cs    轮询与状态机：退避、数据三态、state.json 的唯一写者（锚点/acked/ages/常亮）
+  AppState.cs    轮询与状态机：退避、数据三态、state.json 的唯一写者（acked/ages/常亮）
   EventTracker.cs 纯逻辑：事件差集、确认、老化记账、序列化（可被 --selftest 直接验）
   ApiClient.cs   WebClient + 30s 硬超时 + 解析 → FloatSnapshot
   Json.cs        迷你 JSON 解析器（不引 System.Web.Extensions，否则 exe 涨到 200 KB+）
@@ -588,7 +588,7 @@ windows/float/
 
 ### 三态与确认（v2）
 
-**暗（40×24）/ 亮（252×40）/ 展开（252×323），锚点固定右下角。** 暗态只有 exe
+**暗（40×24）/ 亮（252×40）/ 展开（252×323），启动即贴工作区右下角（不留边距、位置不落盘）。** 暗态只有 exe
 自带的 ico 压到 82% 不透明度，屏幕上没有可读的字；有未确认事件、数据不可信、
 或开了常亮模式才亮。
 

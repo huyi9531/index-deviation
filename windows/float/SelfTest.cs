@@ -28,7 +28,7 @@ namespace IndexFloat
             TestRealPayloadShape();
             TestEventTracker();
             TestAges();
-            TestStore();
+            TestPersistence();
 
             lines.Add(failed == 0 ? "PASS" : "FAIL (" + failed + " 项)");
             Write();
@@ -234,18 +234,8 @@ namespace IndexFloat
             Check("age.reset", t.DaysOf("a") == 0);
         }
 
-        static void TestStore()
+        static void TestPersistence()
         {
-            int right, bottom;
-
-            Dictionary<string, object> legacy = Json.AsObj(Json.Parse("{\"x\":100,\"y\":200}"));
-            Check("store.legacy",
-                Store.TryAnchor(legacy, 252, 40, out right, out bottom) && right == 352 && bottom == 240);
-
-            Dictionary<string, object> current = Json.AsObj(Json.Parse("{\"right\":800,\"bottom\":600}"));
-            Check("store.new",
-                Store.TryAnchor(current, 252, 40, out right, out bottom) && right == 800 && bottom == 600);
-
             EventTracker t = new EventTracker();
             t.Acked = new HashSet<string>();
             t.Acked.Add("a");

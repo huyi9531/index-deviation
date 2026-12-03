@@ -176,7 +176,7 @@ namespace IndexFloat
             menu.Items.Add(miAlwaysOn);
 
             menu.Items.Add("立即刷新", null, delegate { state.RefreshNow(); });
-            menu.Items.Add("复位到右下角", null, delegate { MoveToCorner(); });
+            menu.Items.Add("复位到右下角", null, delegate { PlaceAtCorner(); });
             menu.Items.Add("在浏览器打开", null, delegate
             {
                 try { System.Diagnostics.Process.Start("https://index.aiconductor.top/"); }
@@ -292,14 +292,7 @@ namespace IndexFloat
             ClientSize = new Size(w, h);
 
             ApplyShape();
-
-            int right, bottom;
-            if (!state.TryAnchor(w, h, out right, out bottom))
-            {
-                MoveToCorner();
-                return;
-            }
-            PlaceAt(right, bottom);
+            PlaceAtCorner();
         }
 
         float RadiusPx()
@@ -346,13 +339,14 @@ namespace IndexFloat
             Location = new Point(x, y);
         }
 
-        void MoveToCorner()
+        /// <summary>
+        /// 启动即贴住工作区右下角，不留边距 —— 不需要用户再拖一次。
+        /// 位置不做持久化：每次启动都回到角落（拖拽仍可用，只在本次运行内有效）。
+        /// </summary>
+        void PlaceAtCorner()
         {
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            int right = wa.Right - Px(16);
-            int bottom = wa.Bottom - Px(16);
-            state.SetAnchor(right, bottom);
-            PlaceAt(right, bottom);
+            PlaceAt(wa.Right, wa.Bottom);
         }
 
         /// <summary>没展开时应有的态：有未确认事件、数据不可信、或常亮模式 → 亮。</summary>
@@ -441,11 +435,7 @@ namespace IndexFloat
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left || !dragging) return;
             dragging = false;
-            if (dragMoved)
-            {
-                state.SetAnchor(Right, Bottom);
-                return;
-            }
+            if (dragMoved) return;   // 位置不落盘，下次启动回到右下角
             HandleClick(e.Location);
         }
 

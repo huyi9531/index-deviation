@@ -34,8 +34,6 @@ namespace IndexFloat
         int failStreak;
         bool polling;
         bool alwaysOn;
-        int anchorRight;
-        int anchorBottom;
         /// <summary>上一批数据是不是不可信。恢复可信后的第一批只重设基线，不报事件。</summary>
         bool wasUntrusted;
 
@@ -132,32 +130,6 @@ namespace IndexFloat
         public bool IsUntrusted { get { return Badge != null; } }
 
         public bool IsDisconnected { get { return failStreak >= DisconnectedAfter; } }
-
-        // ── 位置锚点（右下角） ─────────────────────────────────────────────
-
-        /// <summary>
-        /// 解析窗口锚点。新格式读 right/bottom；旧格式 {x,y} 按传入的窗口尺寸反推右下角。
-        /// 传尺寸而不是让这里知道 DPI —— DPI 只有窗口知道。
-        /// </summary>
-        public bool TryAnchor(int width, int height, out int right, out int bottom)
-        {
-            if (anchorRight > 0 && anchorBottom > 0)
-            {
-                right = anchorRight;
-                bottom = anchorBottom;
-                return true;
-            }
-            return Store.TryAnchor(storeRoot, width, height, out right, out bottom);
-        }
-
-        public void SetAnchor(int right, int bottom)
-        {
-            if (right <= 0 || bottom <= 0) return;
-            if (anchorRight == right && anchorBottom == bottom) return;
-            anchorRight = right;
-            anchorBottom = bottom;
-            SaveStore();
-        }
 
         // ── 确认 ───────────────────────────────────────────────────────────
 
@@ -326,9 +298,7 @@ namespace IndexFloat
             try
             {
                 StringBuilder sb = new StringBuilder();
-                sb.Append("{\"right\":").Append(anchorRight)
-                  .Append(",\"bottom\":").Append(anchorBottom)
-                  .Append(",\"alwaysOn\":").Append(alwaysOn ? "true" : "false")
+                sb.Append("{\"alwaysOn\":").Append(alwaysOn ? "true" : "false")
                   .Append(',')
                   .Append(tracker.ToFragment())
                   .Append('}');

@@ -344,42 +344,4 @@ namespace IndexFloat
         }
     }
 
-    /// <summary>state.json 的解析辅助。纯函数，方便自检。</summary>
-    static class Store
-    {
-        /// <summary>
-        /// 解析窗口锚点。新格式直接读 right/bottom；旧格式只有 x/y 时按当时的窗口尺寸
-        /// 反推右下角（v1 存的是左上角）。都没有就返回 false，交给调用方回右下角。
-        /// </summary>
-        public static bool TryAnchor(
-            Dictionary<string, object> root,
-            int legacyWidth,
-            int legacyHeight,
-            out int right,
-            out int bottom)
-        {
-            right = 0;
-            bottom = 0;
-            if (root == null) return false;
-
-            double r = Json.GetNum(root, "right", double.NaN);
-            double b = Json.GetNum(root, "bottom", double.NaN);
-            if (!double.IsNaN(r) && !double.IsNaN(b) && r > 0 && b > 0)
-            {
-                right = (int)r;
-                bottom = (int)b;
-                return true;
-            }
-
-            double x = Json.GetNum(root, "x", double.NaN);
-            double y = Json.GetNum(root, "y", double.NaN);
-            if (!double.IsNaN(x) && !double.IsNaN(y))
-            {
-                right = (int)x + legacyWidth;
-                bottom = (int)y + legacyHeight;
-                return true;
-            }
-            return false;
-        }
-    }
 }

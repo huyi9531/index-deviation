@@ -689,7 +689,9 @@ namespace IndexFloat
         void PaintRows(Graphics g)
         {
             FloatSnapshot snap = state.Last;
-            if (snap == null || snap.Rows == null) return;
+            // 没有行就不画脚注：展开态在数据未到时只有 40px 高，
+            // 这时画脚注会和头部的「暂时连不上」叠成两行（实测踩到）。
+            if (snap == null || snap.Rows == null || snap.Rows.Count == 0) return;
 
             int rowH = Px(RowHeight);
             for (int i = 0; i < snap.Rows.Count && i < MaxRows; i++)

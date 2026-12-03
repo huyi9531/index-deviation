@@ -77,10 +77,9 @@ big = draw(128, True)
 ladder.paste(big, (620, 40), big)
 zoom = draw(16, True).resize((128, 128), Image.NEAREST)
 ladder.paste(zoom, (20, 190), zoom)
-# 检视图只是给自己看的产物：目录建不出来就跳过，不能因为它把正式产物弄失败
+# 检视图只是给自己看的产物：写不出去就跳过，不能因为它把正式产物弄失败
 try:
-    os.makedirs(os.path.join(OUT, "logo"), exist_ok=True)
     ladder.save(os.path.join(OUT, "logo", "ladder.png"))
     print("IndexFloat.ico / Logo.png / logo/ladder.png")
-except OSError as exc:
+except Exception as exc:
     print("IndexFloat.ico / Logo.png（检视图跳过：%s）" % exc)

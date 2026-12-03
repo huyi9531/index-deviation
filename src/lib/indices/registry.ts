@@ -165,6 +165,17 @@ export function evidenceOf(indexId: string, side: 'dev60' | 'dev200'): EvidenceG
   return EVIDENCE[indexId as IndexId]?.[side] ?? 'none'
 }
 
+/**
+ * 行动水位的四个口径。证据级别是**按口径**分级的，所以「这次触发算不算明确信号」
+ * 必须先知道是哪条水位被跌破/涨破 —— 只看指数、或只看 `triggeredSide` 都答不了。
+ */
+export type ActionKey = 'dev60' | 'dev200' | 'up60' | 'up200'
+
+/** 取某个指数某个**口径**的证据级别（含上涨侧）。非法 id 回 'none'，与 evidenceOf 同口径。 */
+export function evidenceOfLevel(indexId: string, key: ActionKey): EvidenceGrade {
+  return EVIDENCE[indexId as IndexId]?.[key] ?? 'none'
+}
+
 export interface IndexDef {
   id: IndexId
   market: MarketId

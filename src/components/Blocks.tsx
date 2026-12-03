@@ -12,10 +12,10 @@ import {
   EVIDENCE_LABEL,
   TRIGGER_LABEL,
   currencySymbol,
-  evidenceOf,
+  evidenceOfLevel,
   type EvidenceGrade,
 } from '~/lib/indices/registry'
-import { bindingLevel } from '~/lib/indices/stats'
+import { bindingLevel, triggeredLevel } from '~/lib/indices/stats'
 import type {
   AnalogAnswer,
   BaselineStat,
@@ -94,7 +94,12 @@ export function SummaryStrip({
 }: {
   meta: DataMeta
   status: CurrentStatus
-  actionLevel: { dev60: number | null; dev200: number | null }
+  actionLevel: {
+    dev60: number | null
+    dev200: number | null
+    up60: number | null
+    up200: number | null
+  }
   analog: AnalogAnswer
   baseline: BaselineStat[]
 }) {
@@ -104,8 +109,15 @@ export function SummaryStrip({
   // dev200 没触发的指数（科创50 / 纳斯达克100）会在同一屏里同时显示「值得关注」与
   // 「到 -16% 水位还需跌 17%」—— 一屏之内自相矛盾。
   const bind = bindingLevel(status.toThreshold60, status.toThreshold200)
-  const sideLabel = bind?.side === 'dev60' ? '60' : '200'
-  const level = bind === null ? null : actionLevel[bind.side]
+  // 触发的是哪条水位：优先用**实际触发**的那条（可能在上半侧），没触发才看离得近的那条。
+  // 曾经只看 binding（那是下跌侧的「还需跌 %」），于是上涨触发时这一格会去描述一条
+  // 下跌侧水位 —— 恒生科技的 up60 是 robust，上涨触发时却被标成「证据薄弱」（2026-12）。
+  const hit = triggeredLevel(status.dev60, status.dev200, actionLevel)
+  const side = hit ?? bind?.side ?? null
+  const level = side === null ? null : actionLevel[side]
+  const isUpSide = side === 'up60' || side === 'up200'
+  const sideLabel = side === 'dev60' || side === 'up60' ? '60' : '200'
+  const levelVerb = isUpSide ? '涨破' : '跌破'
   const move = bind?.move ?? null
   const world = baseline.find((b) => b.days === 20)?.winRate ?? Number.NaN
   const noLevel = bind === null
@@ -113,8 +125,8 @@ export function SummaryStrip({
   // 不看 bind.move === 0 —— 后者只反映下跌侧，上涨侧触发时它不是 0，
   // 详情页就会对一个已触发的指数写「还需跌 x%」（2026-12 纳指就是这样）。
   const inLevel = status.waterTriggered
-  // 证据级别取 binding 那一侧 —— 与总览的触发标记、排序同源（都走 bindingLevel）
-  const grade: EvidenceGrade = bind === null ? 'none' : evidenceOf(meta.indexId, bind.side)
+  // 证据级别取**实际触发**的那条水位（未触发为 none）
+  const grade: EvidenceGrade = hit === null ? 'none' : evidenceOfLevel(meta.indexId, hit)
   const triggerLabel = TRIGGER_LABEL[grade]
   // ⚠️ 「值得关注」只在 robust / eraOnly 出现；fragile 必须写「证据薄弱」
   // （20 格里 12 格样本外已翻负，不能拿暗示行动的措辞蒙过去）
@@ -197,12 +209,12 @@ export function SummaryStrip({
           hint={
             noLevel
               ? '该指数两个口径的偏离度跌破任何一档时，60 日胜率都不优于「不设条件」的常态值，因此不给水位。'
-              : `行动水位是实测标定值：该指数 ${sideLabel} 日偏离度跌破 ${level}% 之后，60 日胜率相对「常态」有明显超额。证据级别：${EVIDENCE_LABEL[grade]}。`
+              : `行动水位是实测标定值：该指数 ${sideLabel} 日偏离度${levelVerb} ${level}% 之后，60 日胜率相对「常态」有明显超额。证据级别：${EVIDENCE_LABEL[grade]}。`
           }
           sub={
             noLevel
               ? '历史各档位均无超额'
-              : `${sideLabel} 日口径${bind?.side === 'dev60' && actionLevel.dev200 === null ? '（200 日口径未标定）' : ''} · ${EVIDENCE_LABEL[grade]} · ${inLevel ? '已进入水位区间' : '按价格折算，假设均线短期不动'}`
+              : `${sideLabel} 日${isUpSide ? '上涨侧' : ''}口径${!isUpSide && side === 'dev60' && actionLevel.dev200 === null ? '（200 日口径未标定）' : ''} · ${EVIDENCE_LABEL[grade]} · ${inLevel ? '已进入水位区间' : '按价格折算，假设均线短期不动'}`
           }
         />
         <Metric

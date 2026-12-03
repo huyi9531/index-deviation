@@ -15,8 +15,10 @@ import {
   eraWindow,
   extremePoints,
   neighborhoodStats,
+  triggeredLevel,
   newcombeDiff,
   revertStats,
+  gradeOfTriggered,
   thresholdRow,
   thresholdTable,
 } from './stats'
@@ -241,7 +243,12 @@ export function buildDashboard(
       dev200: analog(s, 'dev200', era),
     },
     eraSummary: eraSummary(s, meta.market, 'dev200', action.dev200),
-    actionLevel: { dev60: action.dev60, dev200: action.dev200 },
+    actionLevel: {
+      dev60: action.dev60,
+      dev200: action.dev200,
+      up60: action.up60,
+      up200: action.up200,
+    },
     baseline: baselineRates(s, w),
   }
 }
@@ -334,6 +341,9 @@ export function buildOverviewRow(
     to200: status.toThreshold200 === null ? null : round2(status.toThreshold200),
     waterTriggered: status.waterTriggered,
     triggeredSide: status.triggeredSide,
+    // 证据级别按**实际触发的那条**水位取（可能在上半侧），不按 binding
+    triggerLevel: triggeredLevel(status.dev60, status.dev200, action),
+    triggerGrade: gradeOfTriggered(def.id, status.dev60, status.dev200, action),
     signal: status.signal,
     spark: sparkFor(s, 'dev200', 260, 96),
     source: meta.source,

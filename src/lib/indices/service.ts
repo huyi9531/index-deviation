@@ -72,7 +72,7 @@ interface Bundle {
 //      做并集 —— 结构没变但**算出来的值变了**（实测 sp500 缺 20260922 时 MA60 错位、
 //      dev60 差 0.075pp）。缓存 key 不含 base 的内容，不递增的话热 isolate 里
 //      被钉住的旧序列会继续被返回（本地 dev 冷启动看不出来，线上复核才暴露）。
-const CACHE_VERSION = 18
+const CACHE_VERSION = 19
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 

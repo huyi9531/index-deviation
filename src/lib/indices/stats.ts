@@ -1,4 +1,6 @@
+import { evidenceOfLevel } from './registry'
 import { indexOfDate, logDeviation, median, percentileRank, sortedCopy } from './series'
+import type { ActionKey, EvidenceGrade } from './registry'
 import type {
   BaselineStat,
   ComputedSeries,
@@ -442,6 +444,56 @@ export function waterTriggered(
     above(dev60, action.up60) ||
     above(dev200, action.up200)
   )
+}
+
+/**
+ * 实际触发的是**哪一条**水位（不是哪一侧）。未触发回 null。
+ *
+ * 优先级与 binding 的取法一致：下跌侧 200 日 > 60 日，上涨侧 200 日 > 60 日。
+ * 为什么需要它：证据级别是按**口径**分级的（同一个指数的 dev60 可能 eraOnly、
+ * dev200 可能 fragile）。要回答「这次触发是不是明确信号」，先得知道跌破的是哪条；
+ * 只看指数、或只看 `triggeredSide` 都答不了。
+ */
+export function triggeredLevel(
+  dev60: number,
+  dev200: number,
+  action: {
+    dev60: number | null
+    dev200: number | null
+    up60?: number | null
+    up200?: number | null
+  },
+): ActionKey | null {
+  const below = (v: number, l: number | null | undefined) => l != null && v <= l
+  const above = (v: number, l: number | null | undefined) => l != null && v >= l
+  if (below(dev200, action.dev200)) return 'dev200'
+  if (below(dev60, action.dev60)) return 'dev60'
+  if (above(dev200, action.up200)) return 'up200'
+  if (above(dev60, action.up60)) return 'up60'
+  return null
+}
+
+/**
+ * 触发标记的证据级别 = **实际触发的那条水位**的级别。未触发回 null（不是 'none'：
+ * 那是「有水位但没证据」的意思，两者在 UI 上不一样）。
+ *
+ * ⚠️ 不能拿 `bindingLevel(to60, to200)` 再取级别：那两个数是**下跌侧**的「还需跌 %」，
+ * 上涨触发时它们都是大正数，于是会随手挑一条下跌侧水位 —— 恒生科技的 up60 是
+ * robust，上涨触发时却会被标成「证据薄弱」（2026-12 发现的 bug）。
+ */
+export function gradeOfTriggered(
+  indexId: string,
+  dev60: number,
+  dev200: number,
+  action: {
+    dev60: number | null
+    dev200: number | null
+    up60?: number | null
+    up200?: number | null
+  },
+): EvidenceGrade | null {
+  const level = triggeredLevel(dev60, dev200, action)
+  return level === null ? null : evidenceOfLevel(indexId, level)
 }
 
 /**

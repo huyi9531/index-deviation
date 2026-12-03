@@ -1,7 +1,7 @@
 /**
  * 偏离度监控 —— 领域类型定义（与具体指数无关）
  */
-import type { IndexId, MarketId } from './registry'
+import type { ActionKey, EvidenceGrade, IndexId, MarketId } from './registry'
 
 /** 历史分段：用来观察不同市场阶段下偏离度的统计特征 */
 export type EraId =
@@ -445,7 +445,12 @@ export interface DashboardPayload {
   analogs: { dev60: AnalogAnswer; dev200: AnalogAnswer }
   eraSummary: EraSummaryRow[]
   /** 行动水位；null 表示该口径历史上没有可用的超额 */
-  actionLevel: { dev60: number | null; dev200: number | null }
+  actionLevel: {
+    dev60: number | null
+    dev200: number | null
+    up60: number | null
+    up200: number | null
+  }
   /** 不设条件的基准表现（当前 era 窗口内） */
   baseline: BaselineStat[]
 }
@@ -519,6 +524,14 @@ export interface OverviewRow {
    * 两侧同时触发（极端情况）优先报 down：下跌侧的实测证据一直更强。
    */
   triggeredSide: 'down' | 'up' | null
+  /**
+   * 实际触发的是**哪一条**水位（未触发为 null）。证据级别按它取，不按 binding ——
+   * binding 的入参是下跌侧的「还需跌 %」，上涨触发时会挑到一条下跌侧水位，
+   * 把 robust 的上涨信号标成「证据薄弱」（2026-12 恒生科技的 up60 就是这样）。
+   */
+  triggerLevel: ActionKey | null
+  /** 该水位的证据级别；未触发为 null。UI 的「值得关注 / 证据薄弱」只看它 */
+  triggerGrade: EvidenceGrade | null
   signal: SignalLevel
   /** 近一年 200 日偏离度（抽样，画迷你线用） */
   spark: number[]

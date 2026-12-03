@@ -10,7 +10,7 @@ import {
   excessToneOf,
   type ExcessTone,
 } from '~/lib/format'
-import { MARKET_LABEL, TRIGGER_LABEL, currencySymbol, evidenceOf } from '~/lib/indices/registry'
+import { MARKET_LABEL, TRIGGER_LABEL, currencySymbol } from '~/lib/indices/registry'
 import type { EvidenceGrade } from '~/lib/indices/registry'
 import { getOverview } from '~/lib/indices/service'
 import { bindingLevel } from '~/lib/indices/stats'
@@ -74,16 +74,6 @@ const TONE_RANK: Record<SignalTone, number> = { cold: 0, cool: 1, neutral: 2, wa
 function distanceToAction(row: OverviewRow): number {
   const bind = bindingLevel(row.to60, row.to200)
   return bind === null ? Number.POSITIVE_INFINITY : Math.abs(bind.move)
-}
-
-/**
- * 触发标记的证据级别：取 **binding 那一侧**的级别。
- * binding 的判定与排序、详情页水位格同源（stats.ts 的 `bindingLevel`），
- * 所以「触发标记说的是哪条水位」与「页面显示的是哪条水位」永远一致。
- */
-function triggerGrade(row: OverviewRow): EvidenceGrade {
-  const bind = bindingLevel(row.to60, row.to200)
-  return bind === null ? 'none' : evidenceOf(row.id, bind.side)
 }
 
 /**
@@ -350,7 +340,7 @@ function Row({ row }: { row: OverviewRow }) {
             附注（用户 2026-09 明确要求，不要排在前面）。 */}
         {row.waterTriggered ? (
           <span className="ml-2">
-            <WaterMark grade={triggerGrade(row)} />
+            <WaterMark grade={row.triggerGrade ?? 'none'} />
           </span>
         ) : null}
         {row.source !== 'live' ? (
@@ -398,7 +388,7 @@ function MobileRow({ row }: { row: OverviewRow }) {
             <span className={`h-1.5 w-1.5 rounded-full ${TONE_DOT[row.signal.tone]}`} />
             {row.signal.title}
           </span>
-          {row.waterTriggered ? <WaterMark grade={triggerGrade(row)} /> : null}
+          {row.waterTriggered ? <WaterMark grade={row.triggerGrade ?? 'none'} /> : null}
         </span>
       </div>
 

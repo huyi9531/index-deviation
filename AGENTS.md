@@ -75,7 +75,7 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 | `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 | `cd windows/float && build.cmd` | 编译浮窗 exe（**先 taskkill 掉运行中的实例**，见浮窗一节） |
-| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，44 条断言，退出码 0 = 全过） |
+| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，42 条断言，退出码 0 = 全过） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
 `npm_path` 相关错误——绕开方式是 node 直调：
@@ -83,6 +83,39 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 `node_modules/wrangler/bin/wrangler.js deploy`。
 （注意 node 托管版本目录会随升级变号，如 `22.22.2-2` → `22.22.2-3`，报
 "No such file or directory" 时先确认真实路径。）
+
+## 最短验证闭环
+
+改完跑**这一条**就算做完（类型 + 构建，站点与浮窗都覆盖不到的部分另算）：
+
+```bash
+node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc --noEmit
+```
+
+按改动范围加跑，别自创验证方式：
+
+| 改了什么 | 还要跑 |
+| --- | --- |
+| `stats.ts` / `queries.ts` / 载荷结构 | 起 preview（4173）后 `BASE=http://localhost:4173 node .smoke/check.mjs` |
+| 统计口径本身（胜率、超额、水位） | `node scripts/verify.mjs --base=<preview>` 对拍 |
+| 水位的证据级别 / 触发判定 | `node .smoke/check-grades.mjs`（离线，7 条） |
+| `windows/float/` | `cd windows/float && build.cmd && IndexFloat.exe --selftest`，UI 另需真机截图 |
+| 只有文案/样式 | `npm run dev` 里看 + `node .smoke/overflow.mjs /<path> 390` |
+
+`--selftest` 全绿**不能**证明浮窗好看或好点——UI 必须跑一次截图看。
+
+## Agent 自主决策与复用约定
+
+- **默认复用**（不要造第二套）：取数只改 `source.server.ts` 的编排，不加第五个 fetcher；
+  格式化走 `lib/format.ts`；「是否触发」只调 `stats.ts` 的 `waterTriggered()` /
+  `triggeredLevel()`；UI 基础件走 `components/ui.tsx`；阈值口径查询走 `search.ts`。
+- **目录落点**：业务逻辑一律 `src/lib/indices/`，触网与缓存只能在 `*.server.ts`，
+  图表组件放 `components/`，一次性自检脚本放 `.smoke/`。
+- **可以直接拍板**：文案措辞、配色与间距、浮窗交互细节、`.smoke/` 自检脚本、注释与文档。
+- **先跑门槛再动手**：改行动水位 → `node .smoke/calibrate.mjs --check` 必须通过；
+  改载荷结构 → 三处版本号（见架构第 3 条）一起抬。
+- **停下问人**：部署/发版/push、新增依赖、改 `notify/` 的推送规则、动 `registry.ts` 的
+  `ID` 或 `provider` 顺序（会改变线上取数路径）。
 
 ## 编码风格与命名约定
 
@@ -686,3 +719,8 @@ powershell -File click.ps1 -X <屏幕X> -Y <屏幕Y>
 
 `check.mjs` 对**线上并发**跑会 503（免费版 Worker 的 CPU 预算被十几个并发请求打爆），
 报出的 FAIL 是假阳性 —— 线上只能串行单发验证，`check.mjs` 留给 preview 用。
+
+## 文档维护约定（常驻，不删除）
+
+当本文档缺失/过时导致你走弯路时，在任务收尾顺手更新对应章节，只改受影响的最小范围。
+公共接口、命令、目录约定变化必须同步更新；一次性的会话经验不写入，只收下次还会踩的坑。

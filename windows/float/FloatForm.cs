@@ -669,7 +669,7 @@ namespace IndexFloat
                 return;
             }
 
-            string val = Fmt.DevPct(ev.Dev);
+            string val = Fmt.Dev(ev.Dev);
             SizeF vsz = g.MeasureString(val, fMono);
             float valX = right - vsz.Width;
             float nameWidth = valX - Px(6) - x;
@@ -785,7 +785,7 @@ namespace IndexFloat
                 g.DrawString(r.Name, f, b, Px(12), cy - f.Height / 2f);
             }
 
-            string label = Fmt.MaLabel(r.Binding);
+            string label = Fmt.DevLabel(r.Binding);
             Font fLabel = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
@@ -793,7 +793,7 @@ namespace IndexFloat
                 g.DrawString(label, fLabel, b, Width - Px(76) - sz.Width, cy - sz.Height / 2f);
             }
 
-            string val = Fmt.DevPct(r.BindDev);
+            string val = Fmt.Dev(r.BindDev);
             Font fVal = fMono;
             using (SolidBrush b = new SolidBrush(DevColor(r)))
             {
@@ -851,9 +851,9 @@ namespace IndexFloat
             }
             y += Px(28);
 
-            DrawKV(g, x, y, "现在比均价", Fmt.DevPct(r.BindDev), r.BindDev < 0 ? Down : Up);
+            DrawKV(g, x, y, "偏离", Fmt.Dev(r.BindDev), r.BindDev < 0 ? Down : Up);
             y += Px(21);
-            DrawKV(g, x, y, "对照", Fmt.MaLabel(r.Binding), TextMain);
+            DrawKV(g, x, y, "口径", Fmt.DevLabel(r.Binding), TextMain);
             y += Px(21);
             string st = r.Actionable
                 ? (r.TriggeredSide == "up" ? "涨到高位" : "跌到低位")
@@ -861,9 +861,9 @@ namespace IndexFloat
             DrawKV(g, x, y, "状态", st, r.Actionable ? (r.TriggeredSide == "up" ? Up : Down) : TextDim);
             y += Px(26);
 
-            DrawKV(g, x, y, "3 个月", Fmt.DevPct(r.Dev60), r.Dev60 < 0 ? Down : Up);
+            DrawKV(g, x, y, "60 日", Fmt.Dev(r.Dev60), r.Dev60 < 0 ? Down : Up);
             y += Px(20);
-            DrawKV(g, x, y, "1 年", Fmt.DevPct(r.Dev200), r.Dev200 < 0 ? Down : Up);
+            DrawKV(g, x, y, "200 日", Fmt.Dev(r.Dev200), r.Dev200 < 0 ? Down : Up);
             y += Px(22);
 
             // 「本机记录」而不是「已持续」：本机开始记之前的时长不可知，不冒充
@@ -877,7 +877,7 @@ namespace IndexFloat
             Font fNote = fTiny;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
-                string note = "这条按 " + Fmt.MaLabel(r.Binding) + " 算。";
+                string note = "这条按 " + Fmt.DevLabel(r.Binding) + " 算。";
                 g.DrawString(note, fNote, b, x, y);
             }
 

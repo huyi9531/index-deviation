@@ -50,38 +50,28 @@ namespace IndexFloat
     static class Fmt
     {
         /// <summary>
-        /// 对数偏离度 → 价格差百分比。
-        /// dev = 100·ln(收盘/均价) ⇒ 价格差% = (e^(dev/100) − 1)·100。
-        /// 直接把 dev 当百分比会把幅度说大：−17.3 实际是 −15.9%。
+        /// 偏离度直接显示，不做价格换算 —— 与网页的「60 日偏离 / 200 日偏离」列逐字一致。
+        ///
+        /// v1 显示的是价格差 `(e^dev − 1)×100`（把 −30.84 显示成「低 27%」），代价是
+        /// 同一个数在浮窗和网页上长得不一样、水位（−8%）与显示值对不上、而且涨跌不对称
+        /// （+26.5% 与 −26.5% 对应的 dev 量级不同）。项目名、阈值、统计、API、排序键
+        /// 用的都是 dev，浮窗没有理由另立一套。
+        ///
+        /// 正数带 `+`，与网页 `fmtPct` 一致；固定两位小数。
         /// </summary>
-        public static double PctFromDev(double dev)
+        public static string Dev(double dev)
         {
-            return (Math.Exp(dev / 100.0) - 1.0) * 100.0;
-        }
-
-        /// <summary>`高 12%` / `低 11%` / `低 0.40%`（|值| ≥ 1 取整，小于 1 取两位）。</summary>
-        public static string Pct(double pct)
-        {
-            double abs = Math.Abs(pct);
-            string num = abs >= 1.0
-                ? Math.Round(abs).ToString("0")
-                : abs.ToString("0.00");
-            return (pct >= 0 ? "高 " : "低 ") + num + "%";
-        }
-
-        public static string DevPct(double dev)
-        {
-            return Pct(PctFromDev(dev));
+            return (dev > 0 ? "+" : "") + dev.ToString("0.00") + "%";
         }
 
         /// <summary>
-        /// 均线口径的名字。用「60 日 / 200 日」而不是「3 月 / 1 年」：
-        /// 交易日 60 天≈3 个月、200 天≈1 年，但指数每年交易日数会变，
+        /// 均线口径的名字。与网页列名一致：「60日偏离」「200日偏离」。
+        /// 不写「3 月 / 1 年」：交易日 60 天≈3 个月、200 天≈1 年，但指数每年交易日数会变，
         /// 写日数才是数据里真正用的那个值。
         /// </summary>
-        public static string MaLabel(string binding)
+        public static string DevLabel(string binding)
         {
-            return binding == "dev60" ? "60日均价" : "200日均价";
+            return binding == "dev60" ? "60日偏离" : "200日偏离";
         }
 
         public static string Hhmm(DateTime utc)

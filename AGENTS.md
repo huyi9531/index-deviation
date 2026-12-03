@@ -567,7 +567,7 @@ windows/float/
   EventTracker.cs 纯逻辑：事件差集、确认、老化记账、序列化（可被 --selftest 直接验）
   ApiClient.cs   WebClient + 30s 硬超时 + 解析 → FloatSnapshot
   Json.cs        迷你 JSON 解析器（不引 System.Web.Extensions，否则 exe 涨到 200 KB+）
-  Models.cs      IndexRow / FloatSnapshot + Fmt（对数换算、北京时区、均线标签）
+  Models.cs      IndexRow / FloatSnapshot + Fmt（偏离度格式化、北京时区、口径标签）
   SelfTest.cs    --selftest 的 44 条纯逻辑断言
   AutoStart.cs   HKCU Run 键读写
   stub.mjs       本地 /api/all 桩，按场景返回（验三态/事件，不用等真实触发）
@@ -603,6 +603,10 @@ windows/float/
 
 老化的口径：按服务端给的 `date`（**数字**，20261202）计交易日，本机记录满 10 个
 交易日算「长期」，不进头部涨跌计数、行照旧显示。
+
+数值显示与网页的「60 日偏离 / 200 日偏离」列逐字一致（两位小数、正数带 `+`）。
+v1 曾在浮窗里换算成价格差（−30.84 显示成「低 27%」），2026-12 改回 dev：水位、统计、
+API、排序键全是 dev，另立一套会让阈值对不上、且显示值与排序键不同源。
 
 头部计数是**阈值口径**（`5 个跌到低位`），不写「N 个信号」——证据级别只在站点侧，
 浮窗没有 `EVIDENCE` 表，也不该复制一份。要让浮窗按证据点亮，得给 `/api/all` 加
@@ -662,7 +666,7 @@ powershell -File shot.ps1 -Out s.png
 powershell -File click.ps1 -X <屏幕X> -Y <屏幕Y>
 ```
 
-- `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、对数换算、时区、载荷形状、
+- `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、偏离度格式化、时区、载荷形状、
   事件差集/确认/老化）
 - UI 只能靠截图目视：编译 → 运行 → 截图 → 看图。`shot-*.png` 与 exe 都在 `.gitignore`
 - 桌面那份是**副本**（`D:\桌面\IndexFloat.exe`），重新编译后要手动复制，

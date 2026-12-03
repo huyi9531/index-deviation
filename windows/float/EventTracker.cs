@@ -19,7 +19,7 @@ namespace IndexFloat
         public string Text()
         {
             if (Kind == "clear") return Name + " 回到均价";
-            return Name + " " + Fmt.DevPct(Dev);
+            return Name + " " + Fmt.Dev(Dev);
         }
     }
 

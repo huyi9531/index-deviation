@@ -83,7 +83,7 @@ namespace IndexFloat
                     sb.AppendLine(string.Format(
                         "{0,-9} {1,-10} bind={2,-6} dev={3,7:0.00} {4,-8} side={5}",
                         r.Id, r.Name, r.Binding == null ? "-" : r.Binding,
-                        r.BindDev, Fmt.DevPct(r.BindDev), r.TriggeredSide == null ? "-" : r.TriggeredSide));
+                        r.BindDev, Fmt.Dev(r.BindDev), r.TriggeredSide == null ? "-" : r.TriggeredSide));
                 }
                 File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
                 return 0;

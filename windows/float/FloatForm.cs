@@ -715,9 +715,23 @@ namespace IndexFloat
             if (down == 0 && up == 0 && longRun == 0)
                 return s.Rows.Count + " 个都在均价附近";
 
+            // 措辞用规格里的白话（跌到低位 / 涨到高位），不写「N 跌」——
+            // 缩写读起来像个评分，容易被当成「有 N 个信号」。这里报的是**阈值口径**：
+            // 跌破水位 ≠ 值得关注，证据级别只有网页上才有（浮窗不持有那张表）。
             string text = "";
-            if (down > 0) text += down + " 跌";
-            if (up > 0) text += (text.Length > 0 ? " " : "") + up + " 涨";
+            if (down > 0 && up > 0)
+            {
+                // 两侧同时有时必须缩写，否则「N 个跌到低位 · M 个涨到高位」会挤掉右侧时间
+                text = down + " 跌 " + up + " 涨";
+            }
+            else if (down > 0)
+            {
+                text = down + " 个跌到低位";
+            }
+            else if (up > 0)
+            {
+                text = up + " 个涨到高位";
+            }
             if (longRun > 0) text += (text.Length > 0 ? " · " : "") + longRun + " 长期";
             return text;
         }

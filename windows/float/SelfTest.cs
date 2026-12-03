@@ -87,7 +87,7 @@ namespace IndexFloat
         static void TestRealPayloadShape()
         {
             const string S = "{\"ok\":true,\"count\":1,\"indices\":[{" +
-                "\"indexId\":\"nasdaq\",\"name\":\"纳斯达克100\",\"dev60\":4.48,\"dev200\":-2.16," +
+                "\"indexId\":\"nasdaq\",\"name\":\"纳斯达克100\",\"date\":20261202,\"dev60\":4.48,\"dev200\":-2.16," +
                 "\"binding\":\"dev60\",\"bindingDev\":4.48,\"actionable\":true,\"triggeredSide\":\"up\"," +
                 "\"meta\":{\"source\":\"live\",\"fetchedAt\":\"2026-12-02T06:32:00.000Z\"}," +
                 "\"flags\":[{\"key\":\"up60\",\"value\":4.48,\"threshold\":4,\"triggered\":true}]}]}";
@@ -102,6 +102,8 @@ namespace IndexFloat
             Dictionary<string, object> r = Json.AsObj(rows[0]);
             Check("payload.id", Json.GetStr(r, "indexId", "") == "nasdaq");
             Check("payload.name", Json.GetStr(r, "name", "") == "纳斯达克100");
+            // date 是数字不是字符串 —— 读成空串会让老化永远停在 1 天
+            Check("payload.date", Json.GetScalarText(r, "date", "") == "20261202");
             Check("payload.binding", Json.GetStr(r, "binding", "") == "dev60");
             Check("payload.side", Json.GetStr(r, "triggeredSide", "") == "up");
             Check("payload.source", Json.GetStr(Json.GetObj(r, "meta"), "source", "") == "live");

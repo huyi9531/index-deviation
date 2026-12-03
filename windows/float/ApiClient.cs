@@ -92,7 +92,7 @@ namespace IndexFloat
                 r.BindingDev = Json.GetNumOrNull(o, "bindingDev");
                 r.Actionable = Json.GetBool(o, "actionable", false);
                 r.TriggeredSide = Json.GetStr(o, "triggeredSide", null);
-                r.Date = Json.GetStr(o, "date", "");
+                r.Date = Json.GetScalarText(o, "date", "");
 
                 Dictionary<string, object> meta = Json.GetObj(o, "meta");
                 r.Source = Json.GetStr(meta, "source", "live");

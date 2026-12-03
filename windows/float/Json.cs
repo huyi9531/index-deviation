@@ -171,6 +171,21 @@ namespace IndexFloat
             return s == null ? fallback : s;
         }
 
+        /// <summary>
+        /// 字符串或数字都当文本读。`date` 这个字段服务端返回的是**数字**（20261202），
+        /// 用 GetStr 会拿到空串，而空串在老化计数里意味着「日期没前进」——
+        /// 表现是「本机记录」永远停在 1 天，且不会有任何报错。
+        /// </summary>
+        public static string GetScalarText(Dictionary<string, object> o, string key, string fallback)
+        {
+            object v = Get(o, key);
+            if (v == null) return fallback;
+            string s = v as string;
+            if (s != null) return s;
+            if (v is double) return ((double)v).ToString("0", CultureInfo.InvariantCulture);
+            return fallback;
+        }
+
         public static double GetNum(Dictionary<string, object> o, string key, double fallback)
         {
             object v = Get(o, key);

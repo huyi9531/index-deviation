@@ -171,6 +171,9 @@ function TodayChip({ n }: { n: number }) {
 }
 
 function RailRow({ row }: { row: OverviewRow }) {
+  // 同一列里混着 60 日与 200 日两个量（取哪条由显示的数值与排序共同决定），
+  // 不标口径就会被横向比较。2–3 字符，不新开一列。
+  const dev = displayedDev(row)
   return (
     <Link
       to="/i/$indexId"
@@ -179,7 +182,13 @@ function RailRow({ row }: { row: OverviewRow }) {
       className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-ink-2 hover:bg-wash"
     >
       <span className="min-w-0 flex-1 truncate text-[12.5px]">{row.name}</span>
-      <span className="num shrink-0 text-[10.5px] text-muted">{fmtPct(displayedDev(row).value)}</span>
+      <span className="num shrink-0 text-[10.5px] text-muted">{fmtPct(dev.value)}</span>
+      <span
+        className="shrink-0 text-[8.5px] text-faint"
+        title={dev.key === 'dev60' ? '60 日偏离度' : '200 日偏离度'}
+      >
+        {dev.key === 'dev60' ? '60' : '200'}
+      </span>
       <StatusDot status={railStatus(row)} />
     </Link>
   )

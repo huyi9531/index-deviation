@@ -117,7 +117,7 @@ const MODE = argv.includes('--check')
         : 'report'
 
 if (SIDE === 'up' && MODE === 'check') {
-  console.error('--check 只对拍下跌侧：registry 里还没有上涨侧水位。先跑 --side=up 看结果。')
+  console.error('--check 只对拍下跌侧。上涨侧用 --side=up 看报告，逐格人工比对。')
   process.exit(1)
 }
 
@@ -371,11 +371,15 @@ async function loadSeries(id) {
 async function readRegistry() {
   const src = await readFile(REGISTRY, 'utf8')
   const out = {}
-  const re = /id: '(\w+)',[\s\S]{0,4000}?action: \{ dev60: (null|-?[\d.]+), dev200: (null|-?[\d.]+) \}/g
+  // 2026-12：action 多了 up60/up200 两个字段，原来的正则要求 dev200 后面紧跟 `}`，
+  // 一处都匹配不上 → 所有格都读成 null，--check 静默变成“全 FAIL”。后缀必须可选。
+  const re = /id: '(\w+)',[\s\S]{0,4000}?action: \{ dev60: (null|-?[\d.]+), dev200: (null|-?[\d.]+)(?:, up60: (null|-?[\d.]+))?(?:, up200: (null|-?[\d.]+))? \}/g
   for (const m of src.matchAll(re)) {
     out[m[1]] = {
       dev60: m[2] === 'null' ? null : Number(m[2]),
       dev200: m[3] === 'null' ? null : Number(m[3]),
+      up60: m[4] == null || m[4] === 'null' ? null : Number(m[4]),
+      up200: m[5] == null || m[5] === 'null' ? null : Number(m[5]),
     }
   }
   return out

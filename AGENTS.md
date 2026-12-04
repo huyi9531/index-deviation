@@ -48,7 +48,8 @@ notify/                 ★ 独立的触发通知 worker（不属于站点构建
                         配套 .smoke/notify-check.mjs（自检）、notify-stub.mjs（测试桩）
                         与 notify-audit.mjs（只读排查：cron 记录/实际调用点/KV）
 windows/float/          ★ Windows 桌面常驻浮窗（C# 5 + WinForms，csc 直接编译，见下节）
-docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n2.html / float-ticker.html）
+docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n2.html / float-ticker.html /
+                        float-motion.html＝过渡动效原型，弹簧参数与曲线以它为准）
 ```
 
 分层规则：`series.ts`/`stats.ts`/`queries.ts` 必须保持同构（无 fetch/缓存）；
@@ -115,7 +116,9 @@ node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc
 - **先跑门槛再动手**：改行动水位 → `node .smoke/calibrate.mjs --check` 必须通过；
   改载荷结构 → 三处版本号（见架构第 3 条）一起抬。
 - **停下问人**：部署/发版/push、新增依赖、改 `notify/` 的推送规则、动 `registry.ts` 的
-  `ID` 或 `provider` 顺序（会改变线上取数路径）。
+  `ID` 或 `providers` 顺序（会改变线上取数路径）。
+- **接任务先补齐五件套**（背景 / 交付物 / 不做 / 约束 / 验收），缺项先问；「优化下」「完善下」
+  这类词先翻译成可测量标准再动手。拿不准时默认选**最低成本、能复用现有实现**的方案。
 
 ## 编码风格与命名约定
 
@@ -185,7 +188,7 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
    | 位置 | 缓存的东西 | 什么时候递增 |
    | --- | --- | --- |
-   | `service.ts` 的 `CACHE_VERSION`（现值 18） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
+   | `service.ts` 的 `CACHE_VERSION`（现值 19） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
    | `source.server.ts` 的 `payload/vN`（现值 v15） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
    | `source.server.ts` 的 `daily-vN`（现值 v3） | Cache API 里的**原始 CSV 数据** | **只有 DailyData 结构或数据口径变了才动** |
 
@@ -209,7 +212,12 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    标不出就是 `null`，沿类型一路穿透，UI 显示「无统计优势」，不得硬凑数字。
    分级（`registry.ts` 的 `EVIDENCE` 表，UI 读它）：`robust` ①②都过 /
    `eraOnly` 只有 ③ 过 / `fragile` ① 过但 ② 翻负 / `none` 无水位。
-   2026-09 重标后：**4 robust / 3 eraOnly / 12 fragile / 1 none**。
+   2026-09 重标后：**4 robust / 3 eraOnly / 12 fragile / 1 none**（= 当前 `EVIDENCE` 表）。
+   ⚠️ 但 `--check` **只对拍水位，不对拍级别** —— 级别随样本滚动会漂，且没人会被提醒。
+   2026-12 复核时重算给出 **6 robust / 3 eraOnly / 10 fragile / 1 none**，差异全在
+   恒生指数（dev60 与 dev200 都已从 fragile 变成 robust），尚未回填 `EVIDENCE`。
+   要回填先跑 `node .smoke/calibrate.mjs` 看逐格 grade，再改表 —— 这会让 UI 从
+   「证据薄弱」换成「值得关注」，是产品口径变更，别顺手改。
 
    ⚠️ **上涨侧水位（2026-12 加）**：`ActionLevels` 现有 `up60` / `up200` 四个字段，
    判据与下跌侧完全对称、只翻方向 —— 之后 60 日超额要 **≤ −3pp**（涨到高位之后表现更差）。
@@ -534,7 +542,7 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 **数据链路**
 
-1. `registry.ts` 的 `INDICES` 加条目（id / symbol / market / provider / currency /
+1. `registry.ts` 的 `INDICES` 加条目（id / symbol / market / `providers`（数组，取数优先级）/ currency /
    liveSince / chartUrl 外部走势页 / 标定后的 action 水位，未标定写 `null`），
    并同步 `IndexId` 联合类型；
 2. `src/data/<id>-daily.csv` 加离线快照；
@@ -592,7 +600,7 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 直接编译成单个 exe
 （**约 100 KB，无 dotnet SDK / MSBuild / VS 依赖**）。C# 5：无字符串插值、无 `?.`、无 `nameof`。
 
-```
+```text
 windows/float/
   build.cmd      一行编译（csc /target:winexe /win32icon）
   Program.cs     入口：单实例 Mutex、DPI 感知、--selftest / --dump / --base= / --interval=
@@ -736,8 +744,11 @@ powershell -File click.ps1 -X <屏幕X> -Y <屏幕Y>
 - `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、偏离度格式化、时区、载荷形状、
   事件差集/确认/老化）
 - UI 只能靠截图目视：编译 → 运行 → 截图 → 看图。`shot-*.png` 与 exe 都在 `.gitignore`
-- 桌面那份是**副本**（`D:\桌面\IndexFloat.exe`），重新编译后要手动复制，
-  或改成快捷方式指向仓库里的 exe
+- 实际用的那份是**部署副本** `D:\software\IndexFloat.exe`（重新编译后手动复制覆盖），
+  仓库里的 exe 只是构建产物、不进 git
+- ⚠️ **自启写的是全路径，副本一挪就静默失效**：2026-12 实测 `HKCU\...\Run` 指向
+  `D:\桌面\IndexFloat.exe`，而那个文件早已不存在 —— 开机不会报错，只是永远不启动。
+  换副本位置后在**新位置**跑一次 `IndexFloat.exe --autostart=on` 重写路径
 - 开机自启写 `HKCU\...\Run`（值名 `IndexDeviationFloat`，**带引号**的 exe 全路径），
   不写 HKLM —— 不需要管理员权限。路径有空格时不带引号会被拆成「程序名 + 参数」，开机静默失败
 

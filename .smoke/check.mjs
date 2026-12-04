@@ -653,5 +653,75 @@ for (const path of apiPaths) {
   )
 }
 
+/**
+ * 负向断言（措辞与解释的哨兵）：这些串一旦回到页面上，就是回退。
+ *
+ * 每一条都对应 2026-12 审查里确认过的一处「说错话 / 说废话」：
+ *   `进入水位`     把「现在在水位下」说成「今天新进入」——数据里没有事件，只有状态；
+ *   `证据站得住的在前` 排序规则的自我说明（排序规则不该出现在产品界面上）；
+ *   `需要你注意`   分组标题把 fragile 的行也框进行动语气（与 TRIGGER_LABEL 的意图相反）；
+ *   `本站不在运行时临时造一个` 实现旁白（跟评审说话，不是跟用户说话）；
+ *   `不是「大概不会发生」` 与同卡第一行同一个数字的重复；
+ *   `fragile` / `eraOnly` / `robust` 内部枚举漏到界面（/method 例外，那里是在解释分级本身）。
+ */
+{
+  const absent = [
+    ['/', ['进入水位', '证据站得住的在前', '需要你注意']],
+    ['/stats/sp500', ['本站不在运行时临时造一个', '不是「大概不会发生」', 'fragile', 'eraOnly', 'robust']],
+    ['/i/sp500', ['fragile', 'eraOnly']],
+    ['/i/star50', ['fragile', 'eraOnly']],
+  ]
+  const problems = []
+  for (const [path, words] of absent) {
+    const html = await (await fetch(B + path)).text()
+    if (html.length < 1000) {
+      problems.push(`${path} 只拿到 ${html.length} 字节，无法判定`)
+      continue
+    }
+    const found = words.filter((w) => html.includes(w))
+    if (found.length) problems.push(`${path} 仍有：${found.join(' | ')}`)
+  }
+  const ok = problems.length === 0
+  if (!ok) bad++
+  console.log(
+    (ok ? 'OK  ' : 'FAIL') +
+      '  ' +
+      '措辞与解释的哨兵'.padEnd(14) +
+      (ok ? ` ${absent.length} 个路由均无已删措辞` : ' ' + problems.join('；')),
+  )
+}
+
+/**
+ * 交叉断言（证据入口的口径）：详情页的「历史证据」链接必须带上**当前 binding 的那一侧**。
+ *
+ * 2026-12 的真实现状：链接写死 `ma=dev200`，而标普500 页面正讲的是 60 日 -7% 水位 ——
+ * 点过去看到的是 200 日 -10%，两个页面各说一条水位。判据取 `/api/all` 的 `binding`
+ * （浮窗与页面共用的那一侧），不重算。
+ */
+{
+  const allJson = await (await fetch(`${B}/api/all`)).json()
+  const problems = []
+  for (const s of allJson.indices) {
+    const html = await (await fetch(`${B}/i/${s.indexId}`)).text()
+    const href = new RegExp(`href="/stats/${s.indexId}\\?[^"]*"`).exec(html)?.[0] ?? ''
+    const ma = /ma=(dev\d+)/.exec(href)?.[1]
+    if (!ma) {
+      problems.push(`${s.name} 的「历史证据」链接里抠不到 ma=`)
+      continue
+    }
+    if (s.binding && ma !== s.binding) {
+      problems.push(`${s.name} binding=${s.binding}，证据链接却带 ma=${ma}`)
+    }
+  }
+  const ok = problems.length === 0
+  if (!ok) bad++
+  console.log(
+    (ok ? 'OK  ' : 'FAIL') +
+      '  ' +
+      '证据入口口径'.padEnd(14) +
+      (ok ? ` ${allJson.indices.length} 个详情页的证据链接都指向 binding 那一侧` : ' ' + problems.join('；')),
+  )
+}
+
 console.log(bad === 0 ? '\n全部通过 ✓' : `\n有 ${bad} 项未通过 ✗`)
 process.exit(bad === 0 ? 0 : 1)

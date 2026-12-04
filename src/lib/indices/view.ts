@@ -1,0 +1,126 @@
+/**
+ * 总览页（收件箱）的纯展示口径。
+ *
+ * 这里只做「按已有判定排序 / 取最近一条水位」这类翻译，**不重新判定触发**：
+ * 是否触发一律读 `OverviewRow.waterTriggered`（stats.ts 的 waterTriggered），
+ * 证据级别读 `triggerGrade`（registry 的标定结果）。页面与左栏、浮窗、通知
+ * 共用同一套判定，避免出现第二套「值得关注」。
+ */
+import { actionOf, evidenceOfLevel, type ActionKey } from './registry'
+import type { EvidenceGrade } from './registry'
+import type { OverviewRow } from './types'
+
+export type RailStatus = 'ok' | 'weak' | 'quiet'
+
+/** 触发证据的排序：站得住的在前，薄弱的随后。 */
+function gradeRank(grade: EvidenceGrade | null): number {
+  if (grade === 'robust' || grade === 'eraOnly') return 0
+  if (grade === 'fragile') return 1
+  return 2
+}
+
+/** 左栏 / 收件箱共用的状态点：只看阈值口径，不看分位。 */
+export function railStatus(row: OverviewRow): RailStatus {
+  if (!row.waterTriggered) return 'quiet'
+  return row.triggerGrade === 'fragile' ? 'weak' : 'ok'
+}
+
+/** 触发的是哪一侧水位（用于文案「已跌破 / 已涨破」）。 */
+export function triggerSideOfKey(key: ActionKey): 'down' | 'up' {
+  return key === 'up60' || key === 'up200' ? 'up' : 'down'
+}
+
+/** 这条水位的实际阈值（来自 registry，客户端可安全读取）。 */
+export function levelOf(row: OverviewRow, key: ActionKey): number | null {
+  return actionOf(row.id)[key]
+}
+
+/**
+ * 收件箱：已触发的在前（按证据级别、再按偏离深度），
+ * 未触发的按「离最近一条下跌侧水位」的距离升序；没有水位的排最后。
+ */
+export function inboxRows(rows: readonly OverviewRow[]): {
+  hit: OverviewRow[]
+  near: OverviewRow[]
+} {
+  const hit = rows
+    .filter((r) => r.waterTriggered)
+    .sort(
+      (a, b) =>
+        gradeRank(a.triggerGrade) - gradeRank(b.triggerGrade) ||
+        a.dev200 - b.dev200,
+    )
+  const near = rows
+    .filter((r) => !r.waterTriggered)
+    .sort((a, b) => gapOrInfinity(a) - gapOrInfinity(b))
+  return { hit, near }
+}
+
+/** 左栏顺序 = 收件箱顺序，让「今天」与列表讲同一个故事。 */
+export function railRows(rows: readonly OverviewRow[]): OverviewRow[] {
+  const { hit, near } = inboxRows(rows)
+  return [...hit, ...near]
+}
+
+/**
+ * 左栏该显示哪一条偏离度：与「触发 / 距离」说的是同一条，避免
+ * 数字是 200 日、旁边却写「距 60 日水位」的错位。
+ */
+export function displayedDev(row: OverviewRow): { value: number; key: 'dev60' | 'dev200' } {
+  const trigger = row.triggerLevel
+  if (trigger) {
+    const key = trigger === 'dev60' || trigger === 'up60' ? 'dev60' : 'dev200'
+    return { value: key === 'dev60' ? row.dev60 : row.dev200, key }
+  }
+  const near = nearestWater(row)
+  if (near) return { value: near.key === 'dev60' ? row.dev60 : row.dev200, key: near.key }
+  return { value: row.dev200, key: 'dev200' }
+}
+
+export interface NearestWater {
+  key: 'dev60' | 'dev200'
+  /** 该水位的偏离度阈值（%） */
+  level: number
+  /** 当前还差多少个百分点（pp），恒为正 */
+  gapPp: number
+}
+
+/**
+ * 未触发时离得最近的那条**下跌侧**水位。
+ *
+ * 只有 `to60` / `to200` 是可用的：它们是「还需跌多少」的价格口径；
+ * 上涨侧水位不在 OverviewRow 里，所以这里不假装知道。
+ */
+export function nearestWater(row: OverviewRow): NearestWater | null {
+  const candidates: { key: 'dev60' | 'dev200'; to: number; dev: number }[] = []
+  if (row.to60 !== null) candidates.push({ key: 'dev60', to: row.to60, dev: row.dev60 })
+  if (row.to200 !== null) candidates.push({ key: 'dev200', to: row.to200, dev: row.dev200 })
+  if (candidates.length === 0) return null
+
+  const best = candidates.reduce((a, b) => (Math.abs(a.to) <= Math.abs(b.to) ? a : b))
+  // 水位取 registry 的标定值，不从 round2 后的价格距离反推 ——
+  // 反推会让 -10 变成 -9.95，页面上就成了「-10.0%」。
+  const actionLevel = actionOf(row.id)[best.key]
+  // 价格变动 → 偏离度变动：Δdev = 100 × ln(1 + Δprice/100)
+  const dDev = 100 * Math.log(1 + best.to / 100)
+  return {
+    key: best.key,
+    level: actionLevel ?? round2(best.dev + dDev),
+    gapPp: round2(Math.abs(dDev)),
+  }
+}
+
+function gapOrInfinity(row: OverviewRow): number {
+  const near = nearestWater(row)
+  return near === null ? Number.POSITIVE_INFINITY : near.gapPp
+}
+
+/** 水位阈值按整数显示（-8 而不是 -8.0），极端小数值保留一位。 */
+export function fmtLevel(v: number): string {
+  const r = Math.round(v * 100) / 100
+  return Number.isInteger(r) ? String(r) : r.toFixed(1)
+}
+
+function round2(v: number): number {
+  return Math.round(v * 100) / 100
+}

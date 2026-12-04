@@ -22,28 +22,12 @@ const checks = [
       '恒生指数',
       '恒生科技',
       '日经225',
-      '近一年 200 日偏离度',
-      '同类位置 20 日超额',
-      'A 股',
-      '美股',
-      '港股',
-      '日本',
-      '¥',
-      // 日元与人民币同为 ¥，所以日元刻意用 JP¥ 消歧；港币用 HK$
-      'HK$',
-      'JP¥',
-      // 每个指数都要有「走势 ↗」外链（桌面表格 + 移动卡片各一处 = 每行 2 个）
-      'https://finance.baidu.com/index/ab-000510',
-      'https://finance.baidu.com/index/us-NDX',
-      'https://finance.baidu.com/index/hk-HSI',
-      'https://finance.baidu.com/index/hk-HZ2083',
-      'https://finance.baidu.com/index/jp-NK225',
-      // 页脚的数据来源覆盖说明是从注册表推导的。这里把「源 → 市场」的对应关系钉住：
-      // 它曾经沉默过时过一次（加了日经225 与港股后仍写「Yahoo Finance（美股）·
-      // 东方财富（A 股）」），而这类文案没有断言就没人会发现。
-      'Yahoo Finance（美股 / 日本）',
-      '腾讯行情（A 股 / 港股）',
+      // 收件箱：一句话状态 + 只看水位 + 新鲜度
+      '个指数进入水位',
+      '只看水位，不看分位',
       '数据抓取于',
+      '北京时间',
+      '个进入水位',
     ],
     ['道琼斯工业', '罗素2000'],
     200,
@@ -52,16 +36,13 @@ const checks = [
     '/i/sp500',
     [
       '对数偏离度',
-      '底纹为历史级抄底 / 过热区间',
-      '概率速查',
-      '时代差异',
+      '阴影为历史极端区间',
       // 2026-09（R0）：未触发时改显示**更近**的那条水位，与总览排序同源。
       // 标普的 dev60(-7%) 比 dev200(-10%) 近，所以这里从「到 -10% 水位」
       // 变为「到 -7% 水位」。要改这条判定请改 stats.ts 的 bindingLevel()，
       // 两个页面共用同一个函数，别在这里写第三套。
       '到 -7% 水位',
       '还需跌',
-      '常态（不设条件）',
       '1970 年后',
       '2000 年后',
       // 详情页头部也要有外部走势入口（新标签）
@@ -77,20 +58,14 @@ const checks = [
     // 只断言**与方向无关**的部分：dev200 没有水位这件事，以及页面的基本结构。
     // 「已进入（偏高）」/「到 -10% 水位」这类文案会随市场状态翻转，而且 preview 里
     // 美股常因 Yahoo 403 退化到快照（数值与线上不同）—— 渲染断言守不住它。
-    // 方向相关的判定（证据级别取实际触发的那条水位）由 `.smoke/check-grades.mjs` 守。
-    ['没有标定出可用的行动水位', '常态（不设条件）'],
-    ['到 -8% 水位', '无水位', '历史各档位均无超额'],
+    // 方向相关的判定由 `.smoke/check-grades.mjs` 守。
+    ['无下跌侧水位'],
+    ['到 -8% 水位', '历史各档位均无超额'],
     200,
   ],
   [
     '/i/hs300',
-    [
-      'A 股',
-      '¥',
-      '2016 年后',
-      '2019 年后',
-      '常态（不设条件）',
-    ],
+    ['A 股', '¥', '2016 年后', '2019 年后'],
     // A 股不该出现美股口径的分段
     ['1970 年后', '2000 年后'],
     200,
@@ -106,55 +81,37 @@ const checks = [
     ['含回溯段', '2010 年后'],
     200,
   ],
-  // 统计页已收敛为「历史证据」页：概览数字 + 复归特性 + 时代矩阵 + 历史极值，
-  // 阈值全表与 EraSummaryTable（与详情页重复）已删
+  // 统计页 = 历史证据页：verdict + 复归 + 分段 + 阈值表 + 时代表 + 历史极值
   [
     '/stats/sp500',
-    ['历史证据', '复归特性', '历史极端低点', '复归耗时中位数', '常态'],
+    ['历史证据', '深跌后多快回均线', '历史极端低点', '复归耗时中位数', '常态'],
     ['上涨算赢', '下跌算赢', '常态（不设条件）'],
     200,
   ],
   ['/stats/hs300', ['历史证据', '常态', '2016 年后', '2019 年后'], ['1970 年后'], 200],
-  // 无标定水位的口径要如实说明（该文案由详情页的行动水位时期表承载）
+  // 无标定水位的口径要如实说明
   ['/stats/nasdaq', ['历史证据', '历史极端低点'], [], 200],
-  // 科创50：数据起点 2020-01-02，晚于全部 A 股时代分段的起点，
-  // 所以 since2010/2016/2019 都会被 activeErasFor 自动隐藏（只剩「全部历史」）。
-  // 统计窗口起自 2020-11-02，已晚于发布日 2020-07-23 → 回溯段进不了统计，不标回溯。
+  // 科创50：绑定的是 dev60(-4%)，不应再去描述没有触发的 dev200(-16%)。
   [
     '/i/star50',
-    // 2026-09（R0）：它的 dev60(-4%) 已跌破、dev200(-16%) 没有，所以水位格必须
-    // 显示 60 日口径且为「已进入」。改动前这里显示「到 -16% 水位」，与同屏的
-    // 「值得关注」标签直接打架 —— 这正是 R0 修掉的那个矛盾，
-    // 文件末尾的「水位格不自相矛盾」哨兵就是它的固化。
-    // 「已进入 / 还需跌」是**状态相关**文案（取决于当天有没有触发），不放进路由断言；
-    // 触发与文案的一致性由交叉断言「水位格不自相矛盾」负责（那条是状态无关的）。
-    // 2026-12 科创50 的 dev60 从 −4.15 漂到 +0.05、不再触发，这条曾经就一直红。
-    ['科创50', '¥', '到 -4% 水位', '常态（不设条件）'],
+    ['科创50', '¥', '到 -4% 水位'],
     ['到 -16% 水位', '含回溯段', '2010 年后', '2016 年后', '2019 年后'],
     200,
   ],
   ['/stats/star50', ['历史证据', '历史极端低点'], ['1970 年后'], 200],
   // ── 港股 / 日本（2026-09 新增）─────────────────────────────────────
-  // 恒生指数：数据自 1989 年（2026-09-24 换源后快照起点前推到 1989-01-02），
-  // 三个港股分段（1997/2014/2018）全都晚于数据起点，都该出现；
-  // 它没有回溯段（数据起点晚于指数发布），所以不能出现「含回溯段」。
   [
     '/i/hsi',
-    ['恒生指数', '港股', 'HK$', '1997 年后', '2014 年后', '2018 年后', '常态（不设条件）'],
+    ['恒生指数', '港股', 'HK$', '1997 年后', '2014 年后', '2018 年后'],
     ['含回溯段', '1970 年后', '2016 年后', '2019 年后'],
     200,
   ],
-  // 日经225：日股只有 1990/2013 两个分段，且有 1965 年以来的 15170 根样本。
-  // 它也不能出现港股 / A 股 / 美股的分段。
   [
     '/i/n225',
-    ['日经225', '日本', 'JP¥', 'Yahoo Finance', '1990 年后', '2013 年后', '常态（不设条件）'],
+    ['日经225', '日本', 'JP¥', '1990 年后', '2013 年后'],
     ['含回溯段', '1970 年后', '2014 年后', '2016 年后'],
     200,
   ],
-  // 恒生科技：数据源自官方基日 2014-12-31（基点 3000）开始，前 1370 根是官方标注的
-  // back-tested 假设历史 —— 必须显示「含回溯段」。且数据起点 2014-12-31 晚于
-  // since1997 / since2014 的起点，这两段会被 activeErasFor 自动隐藏。
   [
     '/i/hstech',
     ['恒生科技', '港股', 'HK$', '含回溯段', '2018 年后', '并非真实可交易历史'],
@@ -165,8 +122,9 @@ const checks = [
   [
     '/method',
     ['统计方法', '为什么逃顶天然更难', 'GET /api/{indexId}', '回溯段（重要）', '百度股市通', '恒生科技',
-      // 2026-09 新增：证据分级与「偏离度 vs 等频纯跌幅」对照
-      '证据分级（每格都标）', '偏离度比「最近跌了多少」多知道什么'],
+      '证据分级（每格都标）', '偏离度比「最近跌了多少」多知道什么',
+      // 数据源覆盖从注册表推导；页脚与 /method 共用同一份
+      'Yahoo Finance（美股 / 日本）', '腾讯行情（A 股 / 港股）'],
     [],
     200,
   ],
@@ -271,38 +229,41 @@ for (const path of apiPaths) {
 }
 
 /**
- * 交叉断言：总览页的触发标记数必须等于 `/api/all` 里 actionable 的个数，
+ * 交叉断言：收件箱里的触发行数必须等于 `/api/all` 里 actionable 的个数，
  * 且标记的措辞必须与证据级别相符。
  *
  * 2026-09 用户反馈：「Hero 说触发 1 个，但我看不出是哪一个」—— 原因是
  * `waterTriggered` 在总览页只被用来数了个总数，表格与移动卡片的行里都没有标记，
- * 而同行渲染的状态标签用的是分位口径（于是那行还写着「中性区 · 无极端信号」）。
- * 单看路由断言发现不了这种「两侧各自都能拿出来、但彼此没关系」的问题，
- * 所以这里把「页面标记数」与「接口判定数」钉在一起。
+ * 而同行渲染的状态标签用的是分位口径。单看路由断言发现不了这种「两侧各自都能
+ * 拿出来、但彼此没关系」的问题，所以这里把「页面行数」与「接口判定数」钉在一起。
  *
- * 数的是 `data-water-trigger` 属性而**不是文案**：2026-09 重标后触发标记的措辞随证据
- * 级别变（robust 写「值得关注」、fragile 写「已进入水位 · 证据薄弱」），
+ * 数的是 `data-water-trigger` / `data-trigger-row` 属性而**不是文案**：重标后
+ * 标记的措辞随证据级别变（robust 写「值得关注」、fragile 写「证据薄弱」），
  * 数文案的哨兵会因为改措辞而误报。
  *
- * 乘 2 是因为桌面表格与移动卡片在 SSR 里都会渲染（用 CSS 切换显隐）。
+ * 2026-12 改版后收件箱只有一份（不再同时渲染桌面表格与移动卡片），所以是 1 倍。
  */
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()
   const expect = allJson.indices.filter((s) => s.actionable).length
   const html = await (await fetch(`${B}/`)).text()
   const grades = [...html.matchAll(/data-water-trigger="([^"]*)"/g)].map((m) => m[1])
+  const triggerRows = (html.match(/data-trigger-row/g) || []).length
 
   const problems = []
-  if (grades.length !== expect * 2) {
-    problems.push(`总览页触发标记 ${grades.length} 处，接口 actionable ${expect} 个（应互为 2 倍）`)
+  if (grades.length !== expect) {
+    problems.push(`收件箱触发标记 ${grades.length} 处，接口 actionable ${expect} 个`)
+  }
+  if (triggerRows !== expect) {
+    problems.push(`收件箱触发行 ${triggerRows} 处，接口 actionable ${expect} 个`)
   }
   const illegal = grades.filter((g) => !['robust', 'eraOnly', 'fragile'].includes(g))
   if (illegal.length) problems.push(`出现了非法级别：${[...new Set(illegal)].join(',')}`)
   if (grades.includes('fragile') && !html.includes('证据薄弱')) {
     problems.push('有 fragile 级别的触发，却没出现「证据薄弱」字样')
   }
-  if (grades.includes('robust') && !html.includes('值得关注')) {
-    problems.push('有 robust 级别的触发，却没出现「值得关注」字样')
+  if (grades.some((g) => g === 'robust' || g === 'eraOnly') && !html.includes('值得关注')) {
+    problems.push('有 robust / eraOnly 级别的触发，却没出现「值得关注」字样')
   }
   // 只在「本次触发的全是 fragile」时才可断言：此时不得出现暗示行动的措辞
   if (grades.length > 0 && grades.every((g) => g === 'fragile') && html.includes('值得关注')) {
@@ -316,89 +277,87 @@ for (const path of apiPaths) {
       '  ' +
       '触发标记一致性'.padEnd(14) +
       (ok
-        ? ` 触发标记 ${grades.length} 处（${[...new Set(grades)].join('/') || '无'}），接口 actionable ${expect} 个`
+        ? ` 触发行 ${triggerRows} 处（${[...new Set(grades)].join('/') || '无'}），接口 actionable ${expect} 个`
         : ' ' + problems.join('；')),
   )
 }
 
 /**
- * 交叉断言（排序）：总览页的行顺序必须等于「同温度分组内按「离水位的距离」升序」。
+ * 交叉断言（收件箱排序）：已触发的按证据级别分组、同组内按偏离深度降序；
+ * 「还没进入，但最近」按离水位距离升序，且与从 `/api/all` 独立算出的最近 3 个一致。
  *
- * 这里是**独立第二实现**：从 `/api/all` 的 dev60/dev200 与 each flag 的 threshold
- * 自己算一遍价格距离（e = e^(Δ/100) − 1），不引用页面任何代码。
- *
- * 为什么值得钉：2026-09 排序只认 `to200`，于是**已触发**的指数被按 dev200 的距离
- * 排到了第 2 / 3 / 8 位（科创50 距 dev200 尚有 18.3%），而它们在页面上看不出异常 ——
- * 单看渲染断言也发现不了。
- *
- * 温度分组用页面上五条状态标题识别（顺序即 cold→hot），**不依赖 class 名** ——
- * 改版式不该让断言失效；指数名取行内最早出现的那个。
+ * 这里不依赖 class 名与温度文案：改版式不该让断言失效。
+ * 判据只看 data-trigger-* / data-near-* 属性。距离用 `|dev − threshold|`（pp），
+ * 与页面把价格距离换算成 pp 的口径同序；阈值取 `flags` 里的 dev60 / dev200 两档。
  */
-const TONE_TITLES = [
-  '极值区 · 历史级位置',
-  '偏低区 · 可分批',
-  '中性区 · 无极端信号',
-  '偏热区 · 不宜追高',
-  '极值区 · 过热警戒',
-]
-const INDEX_NAMES = [
-  '标普500',
-  '纳斯达克100',
-  '沪深300',
-  '中证A500',
-  '中证500',
-  '创业板指',
-  '科创50',
-  '恒生指数',
-  '恒生科技',
-  '日经225',
-]
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()
   const html = await (await fetch(`${B}/`)).text()
+  const actionable = allJson.indices.filter((s) => s.actionable).length
 
-  // 桌面表格的每一行：<tr class="group …">
-  const pageRows = html
-    .split('<tr class="group')
+  const trigger = html
+    .split('data-trigger-row')
     .slice(1)
     .map((chunk) => {
-      const name = INDEX_NAMES.map((n) => [chunk.indexOf(n), n])
-        .filter(([at]) => at >= 0)
-        .sort((a, b) => a[0] - b[0])[0]?.[1]
-      return { name, tone: TONE_TITLES.findIndex((t) => chunk.includes(t)) }
+      const head = chunk.slice(0, 800)
+      return {
+        grade: /data-trigger-grade="([^"]*)"/.exec(head)?.[1] ?? '',
+        dev: Number(/data-trigger-dev="([^"]*)"/.exec(head)?.[1]),
+      }
     })
-    .filter((r) => r.name && r.tone >= 0)
+    .filter((r) => r.grade)
 
-  const priceMove = (cur, level) => Math.abs((Math.exp((level - cur) / 100) - 1) * 100)
-  const distance = (s) => {
-    if (s.actionable) return 0
-    const gaps = s.flags
-      .filter((f) => f.threshold !== null)
-      .map((f) => priceMove(f.key === 'dev60' ? s.dev60 : s.dev200, f.threshold))
+  const rank = (g) => (g === 'robust' || g === 'eraOnly' ? 0 : g === 'fragile' ? 1 : 2)
+  const problems = []
+  if (trigger.length !== actionable) {
+    problems.push(`触发行 ${trigger.length} 条，接口 actionable ${actionable} 个`)
+  }
+  for (let i = 1; i < trigger.length; i++) {
+    if (rank(trigger[i].grade) < rank(trigger[i - 1].grade)) {
+      problems.push(`触发行未按证据级别排序：${trigger[i - 1].grade} → ${trigger[i].grade}`)
+      break
+    }
+    if (
+      rank(trigger[i].grade) === rank(trigger[i - 1].grade) &&
+      trigger[i].dev < trigger[i - 1].dev
+    ) {
+      problems.push('同一证据级别内未按偏离深度排序（更负的在前）')
+      break
+    }
+  }
+
+  const near = html
+    .split('data-near-row')
+    .slice(1)
+    .map((chunk) => {
+      const head = chunk.slice(0, 800)
+      return {
+        name: /data-near-name="([^"]*)"/.exec(head)?.[1] ?? '',
+        gap: Number(/data-near-gap="([^"]*)"/.exec(head)?.[1]),
+      }
+    })
+    .filter((r) => r.name)
+
+  if (!near.every((r, i) => i === 0 || near[i - 1].gap <= r.gap)) {
+    problems.push(`最近列表未按距离升序：${near.map((r) => `${r.name}=${r.gap}`).join(' ')}`)
+  }
+
+  const gapOf = (s) => {
+    const gaps = (s.flags ?? [])
+      .filter((f) => (f.key === 'dev60' || f.key === 'dev200') && f.threshold !== null)
+      .map((f) => Math.abs(f.value - f.threshold))
     return gaps.length ? Math.min(...gaps) : Number.POSITIVE_INFINITY
   }
-  const byName = new Map(allJson.indices.map((s) => [s.name, s]))
-
-  const problems = []
-  if (pageRows.length !== 10) problems.push(`只提取到 ${pageRows.length} 行`)
-
-  const groups = new Map()
-  for (const r of pageRows) {
-    if (!groups.has(r.tone)) groups.set(r.tone, [])
-    groups.get(r.tone).push(r.name)
-  }
-  const toneOrder = [...groups.keys()]
-  if (!toneOrder.every((t, i) => i === 0 || toneOrder[i - 1] <= t))
-    problems.push(`温度分组未按 cold→hot 排：${toneOrder.join('>')}`)
-
-  for (const [, names] of [...groups].sort((a, b) => a[0] - b[0])) {
-    const ds = names.map((n) => distance(byName.get(n)))
-    if (!ds.every((v, i) => i === 0 || ds[i - 1] <= v)) {
-      problems.push(
-        '组内未按距离升序：' +
-          names.map((n, i) => `${n}=${Number.isFinite(ds[i]) ? ds[i].toFixed(1) + '%' : '∞'}`).join(' '),
-      )
-    }
+  const expected = allJson.indices
+    .filter((s) => !s.actionable)
+    .map((s) => ({ name: s.name, gap: gapOf(s) }))
+    .filter((r) => Number.isFinite(r.gap))
+    .sort((a, b) => a.gap - b.gap)
+    .slice(0, 3)
+    .map((r) => r.name)
+  const shown = near.slice(0, 3).map((r) => r.name)
+  if (expected.join('|') !== shown.join('|')) {
+    problems.push(`最近 3 个应为 [${expected.join('、')}]，页面显示 [${shown.join('、')}]`)
   }
 
   const ok = problems.length === 0
@@ -406,9 +365,9 @@ const INDEX_NAMES = [
   console.log(
     (ok ? 'OK  ' : 'FAIL') +
       '  ' +
-      '排序 = 离水位距离'.padEnd(14) +
+      '收件箱排序'.padEnd(14) +
       (ok
-        ? ` ${pageRows.length} 行、${groups.size} 个温度分组均为「已触发 → 距离升序」`
+        ? ` ${trigger.length} 条触发（级别 → 深度）、${near.length} 条最近（距离升序）`
         : ' ' + problems.join('；')),
   )
 }
@@ -424,7 +383,7 @@ const INDEX_NAMES = [
  * 判据只用页面上两个文案串，不依赖 class 名与具体数值，所以与当天涨跌无关：
  *   触发（actionable）→ 必须出现「已进入」，且**不得**出现「还需跌」
  *   未触发            → 不得出现「已进入」
- * （两个串目前只在 SummaryStrip 的水位格里渲染；若哪天别处也用了同样的词，
+ * （两个串目前只在详情页的水位格里渲染；若哪天别处也用了同样的词，
  *   需要把判据改成更精确的定位。）
  */
 {
@@ -517,10 +476,19 @@ const INDEX_NAMES = [
   for (const id of ['sp500', 'nasdaq', 'hs300', 'a500', 'csi500', 'chinext', 'star50', 'hsi', 'hstech', 'n225']) {
     const html = await (await fetch(`${B}/i/${id}`)).text()
     const decoded = html.replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+    // 页面里现在有两份内嵌载荷：左栏的 overview（10 行）与详情 dashboard。
+    // 先锚定详情 meta（indexId 只在 DataMeta 里出现），否则会抓到 overview 第一行的
+    // fetchedAt，得到一个不属于这页的时刻（2026-12 改版后踩过）。
+    const anchor = decoded.indexOf(`indexId:"${id}"`)
+    const seg = anchor >= 0 ? decoded.slice(anchor, anchor + 700) : ''
     // 内嵌 loader 是 **key 不带引号**的 JS 字面量（`{source:"live",…,fetchedAt:"…"}`），
     // 另一处是转义引号形态（\"source\":\"live\"）—— 两种都要认，不能只当标准 JSON 抳。
-    const srcM = decoded.match(/source\\?"?\s*:\s*\\?"(live|cached|snapshot)/)
-    const atM = decoded.match(/fetchedAt\\?"?\s*:\s*\\?"([^"\\]+)/)
+    const srcM =
+      seg.match(/source\\?"?\s*:\s*\\?"(live|cached|snapshot)/) ??
+      decoded.match(/source\\?"?\s*:\s*\\?"(live|cached|snapshot)/)
+    const atM =
+      seg.match(/fetchedAt\\?"?\s*:\s*\\?"([^"\\]+)/) ??
+      decoded.match(/fetchedAt\\?"?\s*:\s*\\?"([^"\\]+)/)
     if (!srcM || !atM) {
       problems.push(`${id} 内嵌 JSON 里抠不到 meta.source/fetchedAt`)
       continue
@@ -592,11 +560,14 @@ const INDEX_NAMES = [
  * 颜色完全由噪声决定。规则现在收在 `lib/format.ts` 的 `excessToneOf()`，页面把
  * （点估计, 区间, 色档）三个值以 data-* 属性渲染出来，这里**独立复算规则**并比对。
  *
- * 状态无关：不依赖当天涨跌，只断言「页面渲出来的三者彼此自洽」。
- * 按标签逐个匹配、属性名各自提取，不依赖属性顺序（React 不保证）。
+ * 2026-12 改版后这个数字从总览表格移到了详情页（总览只回答「今天有没有事」），
+ * 所以逐个详情页扫，覆盖更全。状态无关：不依赖当天涨跌，只断言三者自洽。
  */
 {
-  const html = await (await fetch(`${B}/`)).text()
+  const allJson = await (await fetch(`${B}/api/all`)).json()
+  const pages = await Promise.all(
+    allJson.indices.map(async (s) => ({ name: s.name, html: await (await fetch(`${B}/i/${s.indexId}`)).text() })),
+  )
   const expectTone = (excess, ci) => {
     if (excess === null || !Number.isFinite(excess)) return 'neutral'
     if (!ci || !Number.isFinite(ci[0]) || !Number.isFinite(ci[1])) return 'neutral'
@@ -607,7 +578,10 @@ const INDEX_NAMES = [
   }
   const problems = []
   let seen = 0
-  for (const tag of html.matchAll(/<[^>]*data-excess-tone="[^"]*"[^>]*>/g)) {
+  for (const page of pages) {
+    const found = [...page.html.matchAll(/<[^>]*data-excess-tone="[^"]*"[^>]*>/g)]
+    if (found.length === 0) problems.push(`${page.name} 详情页没找到 data-excess 属性`)
+    for (const tag of found) {
     const t = tag[0]
     const exRaw = /data-excess="([^"]*)"/.exec(t)?.[1]
     const ciRaw = /data-excess-ci="([^"]*)"/.exec(t)?.[1]
@@ -621,10 +595,11 @@ const INDEX_NAMES = [
     const ci = ciRaw === 'none' ? null : ciRaw.split(' ').map(Number)
     const want = expectTone(ex, ci)
     if (tone !== want) {
-      problems.push(`超额 ${exRaw} / 区间 ${ciRaw} → 页面给了 ${tone}，规则应为 ${want}`)
+      problems.push(`${page.name} 超额 ${exRaw} / 区间 ${ciRaw} → 页面给了 ${tone}，规则应为 ${want}`)
+    }
     }
   }
-  if (seen === 0) problems.push('总览页没找到任何 data-excess 属性 —— 哨兵已失效，检查渲染')
+  if (seen === 0) problems.push('所有详情页都没找到任何 data-excess 属性 —— 哨兵已失效，检查渲染')
   const ok = problems.length === 0
   if (!ok) bad++
   console.log(
@@ -632,7 +607,7 @@ const INDEX_NAMES = [
       '  ' +
       '同类位置着色'.padEnd(14) +
       (ok
-        ? ` ${seen} 处渲染（桌面 + 移动）的色档均等于「|超额|≥3pp 且区间不含 0」`
+        ? ` ${seen} 个详情页渲染的色档均等于「|超额|≥3pp 且区间不含 0」`
         : ' ' + problems.join('；')),
   )
 }

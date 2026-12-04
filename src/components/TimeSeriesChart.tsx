@@ -303,7 +303,7 @@ export function TimeSeriesChart({
                 dy="0.33em"
                 textAnchor="end"
                 fontSize={fontSize}
-                fill="#9ba0a6"
+                fill="#9b9e9f"
                 fontWeight={500}
                 style={{ fontVariantNumeric: 'tabular-nums' }}
               >
@@ -408,7 +408,7 @@ export function TimeSeriesChart({
               y={H - 8}
               textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}
               fontSize={fontSize}
-              fill="#9ba0a6"
+              fill="#9b9e9f"
               fontWeight={500}
             >
               {fmtMonth(dates[i])}
@@ -422,7 +422,7 @@ export function TimeSeriesChart({
                 x2={x(active)}
                 y1={pad.t}
                 y2={pad.t + innerH}
-                stroke="#15171a"
+                stroke="#17181a"
                 strokeWidth={1}
                 opacity={0.18}
               />
@@ -447,10 +447,10 @@ export function TimeSeriesChart({
 
         {active !== null ? (
           <div
-            className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 rounded-lg border border-line bg-surface/97 px-3.5 py-2.5 shadow-[0_6px_20px_rgba(21,23,26,0.10)]"
+            className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 rounded-md bg-ink px-3 py-2 text-white shadow-[0_6px_20px_rgba(21,23,26,0.18)]"
             style={{ left: `${clampLeft}%` }}
           >
-            <p className="num text-[11.5px] font-medium text-faint">{fmtDateFull(dates[active])}</p>
+            <p className="num text-[10.5px] font-medium text-white/60">{fmtDateFull(dates[active])}</p>
             <div className="mt-1.5 space-y-1">
               {series.map((s) => {
                 const v = s.values[active]
@@ -464,8 +464,8 @@ export function TimeSeriesChart({
                       className="inline-block h-[2px] w-3 rounded-full"
                       style={{ background: s.color }}
                     />
-                    <span className="text-muted">{s.label}</span>
-                    <span className="num ml-auto pl-3 font-semibold text-ink">
+                    <span className="text-white/70">{s.label}</span>
+                    <span className="num ml-auto pl-3 font-semibold text-white">
                       {valueFormat
                         ? valueFormat(v)
                         : s.key.includes('dev')

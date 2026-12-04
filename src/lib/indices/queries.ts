@@ -319,24 +319,13 @@ export function buildOverviewRow(
 ): OverviewRow {
   const era = eraById(meta.market, 'all')
   const status = currentStatus(s, era, action)
-  const a = analog(s, 'dev200', era)
 
   return {
     id: def.id,
     name: def.name,
-    enName: def.enName,
-    ticker: def.ticker,
-    symbol: def.symbol,
-    market: def.market,
-    currency: def.currency,
     date: status.date,
-    close: round2(status.close),
     dev60: round2(status.dev60),
     dev200: round2(status.dev200),
-    analogExcess: a.excess20,
-    analogExcessCi: a.excessCi20,
-    analogDays: a.sampleDays,
-    analogEpisodes: a.episodes,
     to60: status.toThreshold60 === null ? null : round2(status.toThreshold60),
     to200: status.toThreshold200 === null ? null : round2(status.toThreshold200),
     waterTriggered: status.waterTriggered,
@@ -344,18 +333,9 @@ export function buildOverviewRow(
     // 证据级别按**实际触发的那条**水位取（可能在上半侧），不按 binding
     triggerLevel: triggeredLevel(status.dev60, status.dev200, action),
     triggerGrade: gradeOfTriggered(def.id, status.dev60, status.dev200, action),
-    signal: status.signal,
-    spark: sparkFor(s, 'dev200', 260, 96),
     source: meta.source,
     fetchedAt: meta.fetchedAt,
   }
-}
-
-/** 取最近 n 个交易日的某条序列，重采样到约 target 个点（画迷你线用） */
-function sparkFor(s: ComputedSeries, key: MaKey, n: number, target: number): number[] {
-  const from = Math.max(0, s.dates.length - n)
-  const idx = sampleIndices(from, s.dates.length, target)
-  return idx.map((i) => round2(s[key][i]))
 }
 
 export function extremesFor(s: ComputedSeries, meta: DataMeta, eraId: EraId) {

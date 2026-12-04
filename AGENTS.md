@@ -27,6 +27,8 @@ src/
                         —— 兜底 KV 不许存盘中价，见架构第 13 条
     stats.ts            纯统计：阈值扫描、baselineRates、复归速度、currentStatus、
                         neighborhoodStats（同类位置统计）
+    view.ts             总览/左栏的纯展示口径：收件箱排序、最近水位、状态点。
+                        只翻译已有判定，不重新判定触发
     queries.ts          载荷拼装（同构）+ activeErasFor / buildOverviewRow
     search.ts           各路由共享的 zod 搜索参数定义
     service.ts          serverFn 层：缓存 + CACHE_VERSION + alertState
@@ -34,8 +36,9 @@ src/
                         每源一个 fetcher、失败返回 null 不抛错，解析坑见架构第 9 条
     source.server.ts    编排：轮换 + 节流/冷却 + 合并校验 + 四级兜底（内存 → 平台缓存 → KV → 内置快照）
   lib/format.ts         数字/日期/百分比/超额格式化（fmtExcess 等）—— 注意在 lib/ 下，不在 lib/indices/
-  routes/               文件路由：/ 总览、/i/$indexId 详情、/stats/$indexId 历史证据、
-                        /method 说明、/api/$indexId JSON（indexId 可为 all）
+  routes/               文件路由：_shell（顶栏 + 左栏，所有页面共用）/ 今天收件箱、
+                        /i/$indexId 详情、/stats/$indexId 历史证据、/method 说明、
+                        /api/$indexId JSON（indexId 可为 all）
   components/           ui.tsx（Card/Metric/Tag/Segmented/Gauge 等基础件）+ 图表 + 表格
   styles/app.css        设计令牌（@theme 色板）+ num/label-xs/shadow-card 工具类
   data/                 <id>-daily.csv 离线快照 + <id>-meta.json（经 ?raw 打进 server bundle）
@@ -129,8 +132,9 @@ node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc
   （SVG 图表组件内的 `COLOR` 常量表除外）。
 - 数字一律加 `num` 工具类（mono + tabular-nums）；A 股配色惯例**红涨绿跌**
   （`text-up`=红=涨，`text-down`=绿=跌），不要照搬美式配色。
-- **总览表格数值列左对齐**（用户明确偏好），表头与单元格不写 `text-right`；
-  胜率/超额差值用 `pp`（百分点）作单位，格式化走 `format.ts`，不要手拼字符串。
+- 总览已改为收件箱列表（不再是宽表）：每行数字靠右，状态词在名称与数字之间。
+  证据页的统计表格数字列右对齐；胜率/超额差值用 `pp`（百分点）作单位，
+  格式化走 `format.ts`，不要手拼字符串。
 - **多个 Tag 放在一行 flex 里时，容器必须 `flex-wrap` 且 Tag 自带 `whitespace-nowrap`**。
   总览移动端卡片的头部曾同时出现「名称 + ticker + 市场标签 + 来源标签」四个元素，
   390px 下需 202px、实际只有 183px；不换行时 flex 会把标签压成两行竖排的圆形，
@@ -154,8 +158,8 @@ node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc
 4. `node scripts/verify.mjs --base=<preview地址>` 统计数字对拍（改了
    stats/queries 逻辑后必跑；A 股盘中时最后一根 K 线是实时值 vs 快照，FAIL 属预期漂移）。
 
-注意验证 SSR 页面时，指数名在 HTML 里出现三块（移动端卡片、桌面表格、内嵌
-loader JSON——第三块是未排序原始数据属正常）；按文档顺序列全部出现位置再判读。
+注意验证 SSR 页面时，指数名会出现在左栏（桌面）、手机横条、收件箱行与内嵌
+loader JSON 里（最后一块是未排序原始数据，属正常）；按文档顺序列全部出现位置再判读。
 
 ## 提交与 PR 规范
 
@@ -188,8 +192,8 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
    | 位置 | 缓存的东西 | 什么时候递增 |
    | --- | --- | --- |
-   | `service.ts` 的 `CACHE_VERSION`（现值 19） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
-   | `source.server.ts` 的 `payload/vN`（现值 v15） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
+   | `service.ts` 的 `CACHE_VERSION`（现值 20） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
+   | `source.server.ts` 的 `payload/vN`（现值 v16） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
    | `source.server.ts` 的 `daily-vN`（现值 v3） | Cache API 里的**原始 CSV 数据** | **只有 DailyData 结构或数据口径变了才动** |
 
    漏掉前两个，TTL 20 分钟内旧 payload 会一直被命中，表现为「修复没生效」。
@@ -204,6 +208,12 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    注：新增指数本身会自然产生新 key（payload 是按 `indexId + 末日 + source` 分桶的），
    但 `CACHE_VERSION` 仍要递增 —— 它同时是总览页与详情页共用的缓存前缀，
    不递增会跟旧载荷挂在同一个版本号下。
+
+   ⚠️ **`OverviewRow` 是「左栏级」的轻载荷**（2026-12 改版，v20）：收件箱改版后
+   总览不再展示同类位置超额/迷你线，所以 `buildOverviewRow` 不再算 `analog`
+   （邻域统计是总览最贵的一段 CPU），字段只剩 id/name/date/dev/to/判定/source/fetchedAt。
+   它由 `_shell` 的 loader 在每个页面都调用一次 —— **往这里加字段前先问「左栏真的需要吗」**，
+   否则每次进详情页都要为十个指数多算一遍。超额走 `/i/*` 或 `/stats/*` 的 dashboard 载荷。
 
 4. **行动水位：两半段都要成立，且必须带证据分级**。规则（2026-09 重做）：
    ① 全样本 —— 最浅阈值满足「60 日超额 ≥ +3pp 且 ≥12 段独立信号」；
@@ -259,15 +269,14 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    就能让点估计在 −0.0pp 与 +6.0pp 之间跳，正好横跨 3pp 分界 —— 颜色会由噪声决定。
    样本 < 30 天如实给 null。
 
-6. **总览排序 = 「离值得动手的距离」**：信号温度 cold→hot（cold/cool 是超卖机会区
-   在上，hot 是过热警戒垫底——注意 `currentStatus` 里 hot 也是 `actionable: true`，
-   **不能**用 actionable 浮顶，否则过热的也会被顶上去）；同温内按
-   `index.tsx` 的 `distanceToAction()` 升序 —— 已触发任一水位 → 0，否则取
-   `min(|to60|, |to200|)`（两个都是负数「还需跌%」，所以取绝对值），两条水位都没标定
-   才是 Infinity 垫底。**两个坑**：原来只认 `to200`，于是跌破 dev60 水位的指数会被按
-   dev200 的距离排到第 8 位（等于把 dev60 触发当成不存在）；而「`to200 === null` 就
-   垫底」会让纳斯达克100 永远排最后（它的 dev200 没有水位、dev60 才有）。
-   排序键用的是**阈值口径**的 `waterTriggered`，不是 `signal.tone` 的分位口径。稳定排序。
+6. **收件箱排序 = 「先看已经触发的，再看最近的」**（2026-12 改版）：
+   ① 已触发（阈值口径 `waterTriggered`）的在前，组内按证据级别（robust/eraOnly 在前、
+   fragile 随后）、再按偏离深度（更负的在前）；
+   ② 未触发的按 `view.ts` 的 `nearestWater()` 升序 —— 取 `min(|to60|, |to200|)`
+   （两个都是「还需跌%」），两条水位都没标定才是 Infinity 垫底。
+   左栏与收件箱共用 `inboxRows()`，排序键**不看** `signal.tone` 的分位口径。
+   历史坑：旧总览只认 `to200`，于是跌破 dev60 水位的指数会被按 dev200 的距离排到第 8 位；
+   「`to200 === null` 就垫底」又会让纳斯达克100 永远排最后。两处都已修掉。
 
 7. **回溯段**。中证A500/中证500 数据起点早于发布日（`liveSince`），前段是回溯构造。
    判断依据 `meta.backfillDays > 250`；相关文案和统计解释已在 UI 固化，不要删除。
@@ -354,9 +363,8 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 12. **「触发关注」与 `signal.tone` 是两件事，判定的唯一处只有一处**。
     「是否触发」= 是否跌破该指数**标定水位**，由 `stats.ts` 的 `waterTriggered()` 唯一定义，
-    总览页的 Hero 计数、总览页**每一行**的「值得关注」标记（`index.tsx` 的 `WaterMark`）、
-    详情页的「值得关注」标签（`status.waterTriggered`）、`/api/*` 的 `actionable`
-    四处**必须都调它**。
+    收件箱的「N 个进入水位」与每一行的状态词、详情页的「值得关注」标签
+    （`status.waterTriggered`）、`/api/*` 的 `actionable` **必须都调它**。
     而 `signal.tone`（cold/cool/neutral/warm/hot）只看**该时期内的相对分位**，
     不含统计优势，只配颜色和文案。两套口径曾各自实现：2026-09 科创50 的 −4%
     浅水令它们公开分歧（API 说 actionable=true、页面「触发关注」显示 0 个）。
@@ -379,10 +387,9 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     显示 dev200 那条，所以 ② 说的「已触发 dev60、却显示 dev200 的距离」仍会发生。
     彻底修法是把 binding level 提出来给排序与 SummaryStrip 共用，别再加第三套判定。
 
-    现在总览行里也渲标记，位置固定在状态标签**之后**（用户明确要求，不要挪到前面）。
-    `.smoke/check.mjs` 有一条交叉断言把「总览页标记数」与「`/api/all` 的 actionable 数」
-    钉成 2 倍关系（桌面表格 + 移动卡片各渲染一次）—— 单看路由断言发现不了
-    「两侧各自都能拿出来、但彼此没关系」这种问题。
+    现在收件箱每行都渲状态词，位置固定在名称之后、数字之前。
+    `.smoke/check.mjs` 有一条交叉断言把「收件箱触发行数」与「`/api/all` 的 actionable 数」
+    钉成 1:1 —— 单看路由断言发现不了「两侧各自都能拿出来、但彼此没关系」这种问题。
 
     ⚠️ 数标记靠的是 `data-water-trigger="<级别>"` 属性，**不是文案**：2026-09 重标后
     标记措辞随证据级别变（robust/eraOnly 写「值得关注」、fragile 写「已进入水位 · 证据薄弱」），
@@ -393,7 +400,8 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
     内存缓存（实时，≤20min）→ 平台缓存 Cache API（实时，≤20min）→
     **KV `DAILY_DATA`（上次成功抓取）** → 内置离线快照（构建产物）。
     `source` 取值：`live` / `cached` / `snapshot`，**每一态都必须在 UI 上显式标出**
-    （总览页 Tag、详情页一句话说明）—— 兜底数据冒充实时是诚实性问题。
+    （收件箱行内的「缓存 / 快照」标记与顶栏计数、详情页一句话说明）——
+    兜底数据冒充实时是诚实性问题。
     为什么要有 KV 层：内置快照是构建产物，只在重新部署时才变，所以只用它兜底
     等于「实时源挂了就一直显示上次部署那天的数据」。KV 把兜底基准改成「上次成功抓取」。
 
@@ -555,20 +563,21 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
    并把 `/api/all` 的 `json.count !== N` 断言 +1；
 6. `scripts/verify.mjs` 的 `INDICES` 手抄表加条目（它故意不引用 registry，
    靠人抄来保证「独立复算」的独立性 —— 漏了就不会校验新指数）；
-7. `src/routes/index.tsx` 的「N 个主要指数」文案；
-8. `src/routes/method.tsx` 的「覆盖标的」与「数据源」两段（指数清单、数据起点）；
+7. `src/routes/_shell/index.tsx` 的「N 个指数进入水位」文案；
+8. `src/routes/_shell/method.tsx` 的「覆盖标的」与「数据源」两段（指数清单、数据起点）；
    另：`.smoke/calibrate.mjs` 的 `LIST` 也有一份手抄清单，漏了不会报错、
    只是那个工具静默地少覆盖几个标的。
 
-**新增市场另需 4 处**（漏了时代分段会全部落到美股口径上，不会报错）：
+**新增市场另需 3 处**（漏了时代分段会全部落到美股口径上，不会报错）：
 
 1. `types.ts`：加 `ERAS_XX` 常量、挂进 `ERAS_BY_MARKET`、把 `EraId` 与 `ALL_ERA_IDS` 补齐；
 2. `search.ts` 的 `eraParam` 与 `service.ts` 的 `ERA` 两处 `z.enum` 同步；
 3. `registry.ts` 的 `MARKET_LABEL` 与 `currencySymbol` 的 `CURRENCY_SYMBOL` 表
-    （注意 `¥` 同时属于人民币和日元，新币种要想清楚怎么消歧 —— 日元的 `JP¥` 就是这么来的）；
-4. `app.css` 加 `--color-market-<id>-{bg,fg,line}` 三件套、`ui.tsx` 的 `Tag` tone
-    联合类型与 map、以及 `index.tsx` 传 tone 的地方（`Tag` 的 market tone 与 `MarketId`
-    一一对应，页面直接传 `row.market` / `def.market`，不要再写三目运算符）。
+    （注意 `¥` 同时属于人民币和日元，新币种要想清楚怎么消歧 —— 日元的 `JP¥` 就是这么来的）。
+
+市场**不用再加颜色**：2026-12 定稿后市场只是文字标签（红涨绿跌 + 钢蓝信号 + 琥珀可信度
+已经占满色相）。`app.css` 的 `--color-market-*` 与 `Tag` 的 cn/us/hk/jp tone 已删除，
+不要再加回来 —— 那会让「A 股红」和「涨/过热红」撞车。
 
 最后 `node .smoke/calibrate.mjs` 标定水位；`--check` 会**直接读 registry 的 action 值对拍**，
 不一致就退出码 1。**改水位必须让 `--check` 通过** —— provenance 从此由命令保证，不靠注释。

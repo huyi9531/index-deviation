@@ -5,18 +5,47 @@ import type { SignalTone } from '~/lib/indices/types'
 export function Card({
   children,
   className = '',
+  id,
 }: {
   children: ReactNode
   className?: string
+  id?: string
 }) {
   return (
     <section
+      id={id}
       // min-w-0：网格/弹性子项的默认 min-width 是 auto，
       // 里面放固定宽度的 SVG 时会被撑破容器，导致整页横向滚动。
-      className={`min-w-0 rounded-xl border border-line bg-surface shadow-card ${className}`}
+      // 扁平面板：只留一条上发丝线，不用边框和投影堆层次。
+      className={`min-w-0 border-t border-line pt-6 ${className}`}
     >
       {children}
     </section>
+  )
+}
+
+/** 状态词：唯一带圆的标签。ok = 值得关注，weak = 证据薄弱，none = 中性。 */
+export function Token({
+  tone = 'none',
+  children,
+  ...rest
+}: {
+  tone?: 'ok' | 'weak' | 'none'
+  children: ReactNode
+} & React.HTMLAttributes<HTMLSpanElement>) {
+  const map = {
+    ok: 'bg-steel-soft text-steel',
+    weak: 'bg-amber-soft text-amber',
+    none: 'bg-surface-2 text-muted',
+  }
+  return (
+    <span
+      {...rest}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-semibold leading-[1.5] ${map[tone]} ${rest.className ?? ''}`}
+    >
+      <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
+      {children}
+    </span>
   )
 }
 
@@ -174,7 +203,7 @@ export function Segmented<T extends string>({
   return (
     <div
       role="tablist"
-      className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
+      className="inline-flex flex-wrap gap-0.5 rounded-md bg-surface-2 p-0.5"
     >
       {options.map((o) => {
         const active = o.id === value
@@ -186,11 +215,11 @@ export function Segmented<T extends string>({
             aria-selected={active}
             title={o.hint}
             onClick={() => onChange(o.id)}
-            className={`rounded-md transition-colors ${
-              compact ? 'px-2.5 py-1.5 text-[12px]' : 'px-3 py-2 text-[13px]'
+            className={`rounded transition-colors ${
+              compact ? 'px-2 py-1 text-[10.5px]' : 'px-3 py-1.5 text-[12px]'
             } ${
               active
-                ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(21,23,26,0.10),0_0_0_1px_rgba(21,23,26,0.04)]'
+                ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(23,24,26,0.06)]'
                 : 'text-muted hover:text-ink'
             }`}
           >
@@ -207,8 +236,8 @@ export function Tag({
   tone = 'neutral',
 }: {
   children: ReactNode
-  /** 市场 tone（cn/us/hk/jp）与 MarketId 一一对应，可直接把 row.market 传进来 */
-  tone?: 'neutral' | 'up' | 'down' | 'amber' | 'steel' | 'warn' | 'cn' | 'us' | 'hk' | 'jp'
+  /** 语义 tone；市场不再是颜色维度，用文字标签即可 */
+  tone?: 'neutral' | 'up' | 'down' | 'amber' | 'steel' | 'warn'
 }) {
   const map: Record<string, string> = {
     neutral: 'border-line bg-surface-2 text-muted',
@@ -217,14 +246,10 @@ export function Tag({
     amber: 'border-[#ecdcbf] bg-amber-soft text-amber',
     steel: 'border-[#d0dcee] bg-steel-soft text-steel',
     warn: 'border-[#e9cfb6] bg-[#fbf2e9] text-[#9c5718]',
-    cn: 'border-market-cn-line bg-market-cn-bg text-market-cn-fg',
-    us: 'border-market-us-line bg-market-us-bg text-market-us-fg',
-    hk: 'border-market-hk-line bg-market-hk-bg text-market-hk-fg',
-    jp: 'border-market-jp-line bg-market-jp-bg text-market-jp-fg',
   }
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${map[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[3px] border px-1.5 py-0 text-[10.5px] font-medium ${map[tone]}`}
     >
       {children}
     </span>
@@ -404,7 +429,7 @@ export function ChartLink({
       rel="noopener noreferrer"
       title={`${def.name} · ${CHART_SITE}（新标签打开）`}
       aria-label={`${def.name} 走势（${CHART_SITE}，新标签打开）`}
-      className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 py-[3px] text-[11.5px] font-medium text-muted transition-colors hover:border-line-strong hover:text-steel ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink ${className}`}
     >
       {label}
       <span aria-hidden="true" className="text-[9.5px] leading-none opacity-70">

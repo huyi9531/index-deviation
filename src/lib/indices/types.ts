@@ -478,50 +478,36 @@ export interface StatsPayload {
   baseline: BaselineStat[]
 }
 
-/** 总览页一行 = 一个指数的全部摘要 */
+/**
+ * 总览（收件箱 + 左栏）一行 = 只够回答「今天有没有事、离水位多远」的最小集合。
+ *
+ * 2026-12 改版后总览不再展示「同类位置超额」与迷你线（那些下沉到详情 / 证据页），
+ * 因此这里刻意**不再计算 analog**：它的邻域统计是总览最贵的一段 CPU，
+ * 而左栏现在每个页面都要渲染。要超额请走 `/i/*` 或 `/stats/*` 的载荷。
+ */
 export interface OverviewRow {
   id: IndexId
   name: string
-  enName: string
-  ticker: string
-  symbol: string
-  market: MarketId
-  currency: 'USD' | 'CNY' | 'HKD' | 'JPY'
   date: number
-  close: number
   dev60: number
   dev200: number
   /**
-   * 同类位置 20 日超额（pp）= 同类 20 日上涨率 − 常态上涨率。
-   * 才是「这个位置有没有优势」的直接回答。
-   * ⚠️ **着色看 `analogExcessCi`，不看这个点估计** —— 见 `lib/format.ts` 的 `excessToneOf`。
-   * 样本不足 30 天或无常态参照时为 null，如实不给数。
-   */
-  analogExcess: number | null
-  /** `analogExcess` 的 95% 置信区间（pp，Newcombe）。null = 样本不足，不给数 */
-  analogExcessCi: [number, number] | null
-  /** 同类位置落在带内的**交易日**数（样本量参考） */
-  analogDays: number
-  /** 去重叠后的独立信号次数（与标定门槛同口径） */
-  analogEpisodes: number
-  /**
    * 距离该口径的「行动水位」还需下跌多少（%，价格口径）。已进入水位时为 0，
-   * 该口径没有标定水位时为 null。总览页的排序用这一对值算「离动手还有多远」。
+   * 该口径没有标定水位时为 null。收件箱的「最近 3 个」按它排序。
    */
   to60: number | null
   to200: number | null
   /**
    * 是否触达任一标定水位（**两侧都算**）。与 /api 的 `actionable` 同义、同源
-   * （stats.ts 的 waterTriggered），总览页「触发关注」计数用它 —— 不再用 signal.tone 判定。
+   * （stats.ts 的 waterTriggered），收件箱的「N 个进入水位」用它 —— 不看分位。
    */
   waterTriggered: boolean
   /**
    * 触发的是哪一侧：down = 跌到低位，up = 涨到高位，null = 未触发。
    *
    * 为什么需要单独一个字段：`to60` / `to200` 只表达「到下跌侧水位还需跌多少」，
-   * 上涨侧触发时它们不是 0。详情页若只看 `bindingLevel(to60, to200)`，就会对
-   * 一个已触发的指数显示「还需跌 x%」——2026-12 纳斯达克100 上涨侧触发时就踩过。
-   * 两侧同时触发（极端情况）优先报 down：下跌侧的实测证据一直更强。
+   * 上涨侧触发时它们不是 0。只看 `bindingLevel(to60, to200)` 会对一个已触发的
+   * 指数显示「还需跌 x%」——2026-12 纳斯达克100 上涨侧触发时就踩过。
    */
   triggeredSide: 'down' | 'up' | null
   /**
@@ -532,11 +518,8 @@ export interface OverviewRow {
   triggerLevel: ActionKey | null
   /** 该水位的证据级别；未触发为 null。UI 的「值得关注 / 证据薄弱」只看它 */
   triggerGrade: EvidenceGrade | null
-  signal: SignalLevel
-  /** 近一年 200 日偏离度（抽样，画迷你线用） */
-  spark: number[]
   source: DataMeta['source']
-  /** 本次数据的抓取时刻（ISO，UTC）；总览页 Hero 的「数据抓取」窗口由它聚合 */
+  /** 本次数据的抓取时刻（ISO，UTC）；左栏 / 顶栏的新鲜度由它聚合 */
   fetchedAt: string
 }
 

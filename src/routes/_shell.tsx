@@ -1,0 +1,183 @@
+import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
+import { fmtDate, fmtDateTime, fmtPct } from '~/lib/format'
+import { INDICES, MARKET_LABEL, PROVIDER_COVERAGE } from '~/lib/indices/registry'
+import { getOverview } from '~/lib/indices/service'
+import { displayedDev, inboxRows, railRows, railStatus } from '~/lib/indices/view'
+import type { OverviewRow } from '~/lib/indices/types'
+
+export const Route = createFileRoute('/_shell')({
+  loader: () => getOverview(),
+  component: Shell,
+})
+
+function Shell() {
+  const data = Route.useLoaderData()
+  const actionable = data.rows.filter((r) => r.waterTriggered).length
+  const lastDate = data.rows.length ? Math.max(...data.rows.map((r) => r.date)) : 0
+  const ordered = railRows(data.rows)
+  const nonLive = data.rows.filter((r) => r.source !== 'live').length
+  const { near } = inboxRows(data.rows)
+
+  // 快照的 fetchedAt 是「本次读快照」的时刻，不是数据生成时刻；把它混进
+  // 「抓取于」窗口会得到跨越两个月的假区间。只聚合 live / cached。
+  const fetchedRows = data.rows.filter((r) => r.source !== 'snapshot')
+  const fetches = (fetchedRows.length ? fetchedRows : data.rows).map((r) => r.fetchedAt).sort()
+  // 只给最新一次抓取：把「某些行是旧缓存」混进时间区间会得到跨月的假区间
+  // （2026-12 dev 实测 10-10 → 12-04）。行级的旧数据由「N 个缓存 / 快照」提示。
+  const latest = fetches.length ? fmtDateTime(fetches[fetches.length - 1]) : '—'
+  const fresh = latest.slice(5)
+  const dataDate = lastDate ? fmtDate(lastDate).slice(5) : '—'
+
+  return (
+    <div className="min-h-dvh bg-surface">
+      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
+        <div className="flex h-[46px] items-center gap-3 px-4 lg:h-14 lg:gap-5 lg:px-6">
+          <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2.5">
+            <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-ink">
+              <svg viewBox="0 0 32 32" className="h-3 w-3" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 23l7-9 5 5 7-11"
+                  fill="none"
+                  stroke="#fcfbf8"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span className="flex flex-col leading-[1.15]">
+              <b className="whitespace-nowrap text-[12px] font-semibold tracking-[-0.01em] lg:text-[13px]">
+                指数偏离度监控
+              </b>
+              <span className="hidden text-[8px] uppercase tracking-[0.17em] text-faint lg:block">
+                Deviation Monitor
+              </span>
+            </span>
+          </Link>
+
+          <p className="hidden items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted lg:flex">
+            <span
+              aria-hidden="true"
+              className={`h-1 w-1 shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`}
+            />
+            数据截至 <span className="num">{dataDate}</span>
+            <span className="text-faint">·</span>
+            数据抓取于 <span className="num">{fresh}</span>（北京时间）
+            <span className="text-faint">
+              · {nonLive ? `${nonLive} 个缓存 / 快照` : '实时'}
+            </span>
+          </p>
+
+          <div className="ml-auto flex items-center gap-3 text-[11.5px] text-muted lg:gap-4 lg:text-[12px]">
+            <Link to="/method" className="whitespace-nowrap hover:text-ink">
+              方法与数据
+            </Link>
+            <span className="hidden h-3 w-px bg-line lg:block" />
+            <span className="hidden lg:block">
+              {INDICES.length} 个指数 · {new Set(INDICES.map((d) => d.market)).size} 个市场
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div className="lg:flex lg:items-start">
+        {/* 左栏：十个指数的常驻列表。今天有几个进入水位，从这里一眼看到。 */}
+        <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
+          <TodayChip n={actionable} />
+          <p className="mb-1.5 mt-4 px-3 text-[9.5px] uppercase tracking-[0.12em] text-faint">
+            {INDICES.length} 个指数
+          </p>
+          {ordered.map((row) => (
+            <RailRow key={row.id} row={row} />
+          ))}
+          <div className="mt-4 flex items-center gap-2 border-t border-line px-2.5 pt-3">
+            <Link to="/method" className="text-[11.5px] text-muted hover:text-ink">
+              方法与数据
+            </Link>
+            <span className="num ml-auto text-[10px] text-faint">
+              {lastDate ? `${String(lastDate).slice(4, 6)}-${String(lastDate).slice(6, 8)}` : '—'}
+            </span>
+          </div>
+        </aside>
+
+        {/* 手机 / 窄屏：左栏压成一条可横滑的指数带。 */}
+        <nav className="sticky top-[46px] z-20 flex h-12 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2.5 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Link
+            to="/"
+            className="flex shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
+          >
+            <span className="text-[11px] font-semibold">今天</span>
+            <span className="num text-[15px] font-semibold leading-none">{actionable}</span>
+          </Link>
+          {ordered.map((row) => (
+            <Link
+              key={row.id}
+              to="/i/$indexId"
+              params={{ indexId: row.id }}
+              activeProps={{ className: 'bg-wash text-ink' }}
+              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-2"
+            >
+              {row.name}
+              <StatusDot status={railStatus(row)} />
+            </Link>
+          ))}
+        </nav>
+
+        <main className="min-w-0 flex-1">
+          <Outlet />
+          <footer className="mx-auto w-full max-w-[1120px] px-5 pb-10 pt-6 text-[10.5px] leading-relaxed text-faint sm:px-10">
+            <p>
+              数据来源：{PROVIDER_COVERAGE}。偏离度 = 100 × ln(收盘 ÷ 均线)；
+              水位为逐指数标定的历史门槛，非预测。
+            </p>
+            <p className="mt-1">
+              {MARKET_LABEL.us} / {MARKET_LABEL.cn} / {MARKET_LABEL.hk} / {MARKET_LABEL.jp}
+              <span className="mx-2 text-line-strong">·</span>
+              <a href="/api/sp500" className="hover:text-ink" title="JSON 接口：把 sp500 换成任意指数 id，或用 all 一次取全部">
+                JSON 接口 /api/&#123;indexId&#125;
+              </a>
+              <span className="mx-2 text-line-strong">·</span>
+              仅供研究参考，不构成投资建议
+            </p>
+          </footer>
+        </main>
+      </div>
+
+      {/* 收件箱的「最近 3 个」在数据为空时也要有去处；这里只给屏幕阅读器一个稳定锚点。 */}
+      <span className="sr-only">最近未进入水位的指数：{near.slice(0, 3).map((r) => r.name).join('、')}</span>
+    </div>
+  )
+}
+
+function TodayChip({ n }: { n: number }) {
+  return (
+    <Link
+      to="/"
+      className="flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left"
+    >
+      <span className="text-[12px] font-semibold text-steel">今天</span>
+      <span className="num text-[22px] font-semibold leading-none text-steel">{n}</span>
+      <span className="text-[10.5px] text-steel/80">个进入水位</span>
+    </Link>
+  )
+}
+
+function RailRow({ row }: { row: OverviewRow }) {
+  return (
+    <Link
+      to="/i/$indexId"
+      params={{ indexId: row.id }}
+      activeProps={{ className: 'bg-wash text-ink shadow-[inset_2px_0_0_var(--color-steel)]' }}
+      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-ink-2 hover:bg-wash"
+    >
+      <span className="min-w-0 flex-1 truncate text-[12.5px]">{row.name}</span>
+      <span className="num shrink-0 text-[10.5px] text-muted">{fmtPct(displayedDev(row).value)}</span>
+      <StatusDot status={railStatus(row)} />
+    </Link>
+  )
+}
+
+function StatusDot({ status }: { status: 'ok' | 'weak' | 'quiet' }) {
+  const cls = status === 'ok' ? 'bg-steel' : status === 'weak' ? 'bg-amber' : 'bg-[#cfcbc2]'
+  return <span aria-hidden="true" className={`h-[5px] w-[5px] shrink-0 rounded-full ${cls}`} />
+}

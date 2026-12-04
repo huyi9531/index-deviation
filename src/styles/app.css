@@ -8,49 +8,28 @@
     ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo,
     Consolas, monospace;
 
-  /* 仪器纸面：冷调、扁平。canvas 比 surface 深半档，面板靠 1px 发丝线定界，
-     阴影只做极轻的 elevation —— 高级感来自克制，不来自投影 */
-  --color-canvas: #f2f3f1;
-  --color-surface: #fdfdfc;
-  --color-surface-2: #f6f7f5;
-  --color-line: #e2e4df;
-  --color-line-strong: #c9ccc5;
+  /* 纸面：暖白、安静。面板靠 1px 发丝线定界，不用投影堆层次。
+     这是产品原型 v1 的底色：暖纸 + 墨 + 钢蓝 + 琥珀。 */
+  --color-canvas: #f7f4ee;
+  --color-surface: #fcfbf8;
+  --color-surface-2: #f7f4ee;
+  --color-wash: #f7f4ee;
+  --color-line: #e6e3dd;
+  --color-line-strong: #d5d0c6;
 
-  /* 文字：微冷的黑，灰阶不带黄 */
-  --color-ink: #15171a;
-  --color-ink-2: #43464c;
-  --color-muted: #6b6e75;
-  --color-faint: #999da3;
+  /* 文字：墨色，灰阶带一点暖 */
+  --color-ink: #17181a;
+  --color-ink-2: #3f4247;
+  --color-muted: #777b80;
+  --color-faint: #9b9e9f;
 
-  /* 语义色：60 日线用琥珀，200 日线用钢蓝 */
-  --color-amber: #a85e06;
-  --color-amber-soft: #f7ecdb;
+  /* 语义色：钢蓝 = 信号 / 60 日线 / 可操作；琥珀只留给证据薄弱 / 缓存 / 回溯段。
+     200 日线改用墨色，避免「数据」和「动作」穿同一件衣服。 */
+  --color-amber: #a35a1c;
+  --color-amber-soft: #f7ecdf;
   --color-steel: #1f5096;
-  --color-steel-soft: #e4edf8;
+  --color-steel-soft: #e8eef8;
 
-  /* 涨跌（沿用 A 股惯例：红涨绿跌） */
-  --color-up: #c0392b;
-  --color-down: #0e7a52;
-
-  /* 极端区间底色 */
-  --color-cold-band: #e9f0f9;
-  --color-hot-band: #fbeae4;
-
-  /* 市场 badge 底色。四个市场要彼此可分，并且避开语义色
-     （红=涨 / 绿=跌 / 钢蓝=steel / 琥珀=amber）：
-     A 股红、美股蓝、港股紫、日本青。 */
-  --color-market-cn-bg: #fbeeea;
-  --color-market-cn-fg: #a23222;
-  --color-market-cn-line: #f0d3cc;
-  --color-market-us-bg: #e9eff8;
-  --color-market-us-fg: #1f5096;
-  --color-market-us-line: #d0dcee;
-  --color-market-hk-bg: #f0ecf8;
-  --color-market-hk-fg: #5b3fa8;
-  --color-market-hk-line: #ded5f0;
-  --color-market-jp-bg: #e6f1f5;
-  --color-market-jp-fg: #17607a;
-  --color-market-jp-line: #cbe1e9;
 }
 
 @layer base {
@@ -62,7 +41,7 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 13.5px;
+    font-size: 14px;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -70,7 +49,7 @@
   }
 
   ::selection {
-    background: #dbe4f2;
+    background: #dce6f5;
   }
 
   /* 键盘可达性：所有可聚焦元素给清晰的仪器式焦点环 */

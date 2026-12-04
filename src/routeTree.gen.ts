@@ -9,21 +9,16 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as MethodRouteImport } from './routes/method'
+import { Route as ShellRouteImport } from './routes/_shell'
 import { Route as StatisticsRouteImport } from './routes/statistics'
+import { Route as ShellIndexRouteImport } from './routes/_shell/index'
+import { Route as ShellMethodRouteImport } from './routes/_shell/method'
 import { Route as ApiIndexIdRouteImport } from './routes/api.$indexId'
-import { Route as IIndexIdRouteImport } from './routes/i.$indexId'
-import { Route as StatsIndexIdRouteImport } from './routes/stats.$indexId'
+import { Route as ShellIIndexIdRouteImport } from './routes/_shell/i.$indexId'
+import { Route as ShellStatsIndexIdRouteImport } from './routes/_shell/stats.$indexId'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MethodRoute = MethodRouteImport.update({
-  id: '/method',
-  path: '/method',
+const ShellRoute = ShellRouteImport.update({
+  id: '/_shell',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StatisticsRoute = StatisticsRouteImport.update({
@@ -31,97 +26,99 @@ const StatisticsRoute = StatisticsRouteImport.update({
   path: '/statistics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShellIndexRoute = ShellIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellMethodRoute = ShellMethodRouteImport.update({
+  id: '/method',
+  path: '/method',
+  getParentRoute: () => ShellRoute,
+} as any)
 const ApiIndexIdRoute = ApiIndexIdRouteImport.update({
   id: '/api/$indexId',
   path: '/api/$indexId',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IIndexIdRoute = IIndexIdRouteImport.update({
+const ShellIIndexIdRoute = ShellIIndexIdRouteImport.update({
   id: '/i/$indexId',
   path: '/i/$indexId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
-const StatsIndexIdRoute = StatsIndexIdRouteImport.update({
+const ShellStatsIndexIdRoute = ShellStatsIndexIdRouteImport.update({
   id: '/stats/$indexId',
   path: '/stats/$indexId',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => ShellRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
-  '/method': typeof MethodRoute
+  '/': typeof ShellIndexRoute
   '/statistics': typeof StatisticsRoute
+  '/method': typeof ShellMethodRoute
   '/api/$indexId': typeof ApiIndexIdRoute
-  '/i/$indexId': typeof IIndexIdRoute
-  '/stats/$indexId': typeof StatsIndexIdRoute
+  '/i/$indexId': typeof ShellIIndexIdRoute
+  '/stats/$indexId': typeof ShellStatsIndexIdRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
-  '/method': typeof MethodRoute
   '/statistics': typeof StatisticsRoute
+  '/method': typeof ShellMethodRoute
   '/api/$indexId': typeof ApiIndexIdRoute
-  '/i/$indexId': typeof IIndexIdRoute
-  '/stats/$indexId': typeof StatsIndexIdRoute
+  '/': typeof ShellIndexRoute
+  '/i/$indexId': typeof ShellIIndexIdRoute
+  '/stats/$indexId': typeof ShellStatsIndexIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
-  '/method': typeof MethodRoute
+  '/_shell': typeof ShellRouteWithChildren
   '/statistics': typeof StatisticsRoute
+  '/_shell/method': typeof ShellMethodRoute
   '/api/$indexId': typeof ApiIndexIdRoute
-  '/i/$indexId': typeof IIndexIdRoute
-  '/stats/$indexId': typeof StatsIndexIdRoute
+  '/_shell/': typeof ShellIndexRoute
+  '/_shell/i/$indexId': typeof ShellIIndexIdRoute
+  '/_shell/stats/$indexId': typeof ShellStatsIndexIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/method'
     | '/statistics'
+    | '/method'
     | '/api/$indexId'
     | '/i/$indexId'
     | '/stats/$indexId'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
-    | '/method'
     | '/statistics'
+    | '/method'
     | '/api/$indexId'
+    | '/'
     | '/i/$indexId'
     | '/stats/$indexId'
   id:
     | '__root__'
-    | '/'
-    | '/method'
+    | '/_shell'
     | '/statistics'
+    | '/_shell/method'
     | '/api/$indexId'
-    | '/i/$indexId'
-    | '/stats/$indexId'
+    | '/_shell/'
+    | '/_shell/i/$indexId'
+    | '/_shell/stats/$indexId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
-  MethodRoute: typeof MethodRoute
+  ShellRoute: typeof ShellRouteWithChildren
   StatisticsRoute: typeof StatisticsRoute
   ApiIndexIdRoute: typeof ApiIndexIdRoute
-  IIndexIdRoute: typeof IIndexIdRoute
-  StatsIndexIdRoute: typeof StatsIndexIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
+    '/_shell': {
+      id: '/_shell'
+      path: ''
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/method': {
-      id: '/method'
-      path: '/method'
-      fullPath: '/method'
-      preLoaderRoute: typeof MethodRouteImport
+      preLoaderRoute: typeof ShellRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/statistics': {
@@ -131,6 +128,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StatisticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_shell/': {
+      id: '/_shell/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof ShellIndexRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/method': {
+      id: '/_shell/method'
+      path: '/method'
+      fullPath: '/method'
+      preLoaderRoute: typeof ShellMethodRouteImport
+      parentRoute: typeof ShellRoute
+    }
     '/api/$indexId': {
       id: '/api/$indexId'
       path: '/api/$indexId'
@@ -138,30 +149,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiIndexIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/i/$indexId': {
-      id: '/i/$indexId'
+    '/_shell/i/$indexId': {
+      id: '/_shell/i/$indexId'
       path: '/i/$indexId'
       fullPath: '/i/$indexId'
-      preLoaderRoute: typeof IIndexIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellIIndexIdRouteImport
+      parentRoute: typeof ShellRoute
     }
-    '/stats/$indexId': {
-      id: '/stats/$indexId'
+    '/_shell/stats/$indexId': {
+      id: '/_shell/stats/$indexId'
       path: '/stats/$indexId'
       fullPath: '/stats/$indexId'
-      preLoaderRoute: typeof StatsIndexIdRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof ShellStatsIndexIdRouteImport
+      parentRoute: typeof ShellRoute
     }
   }
 }
 
+interface ShellRouteChildren {
+  ShellMethodRoute: typeof ShellMethodRoute
+  ShellIndexRoute: typeof ShellIndexRoute
+  ShellIIndexIdRoute: typeof ShellIIndexIdRoute
+  ShellStatsIndexIdRoute: typeof ShellStatsIndexIdRoute
+}
+
+const ShellRouteChildren: ShellRouteChildren = {
+  ShellMethodRoute: ShellMethodRoute,
+  ShellIndexRoute: ShellIndexRoute,
+  ShellIIndexIdRoute: ShellIIndexIdRoute,
+  ShellStatsIndexIdRoute: ShellStatsIndexIdRoute,
+}
+
+const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
-  MethodRoute: MethodRoute,
+  ShellRoute: ShellRouteWithChildren,
   StatisticsRoute: StatisticsRoute,
   ApiIndexIdRoute: ApiIndexIdRoute,
-  IIndexIdRoute: IIndexIdRoute,
-  StatsIndexIdRoute: StatsIndexIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -39,7 +39,7 @@ function RichText({ text }: { text: string }) {
   )
 }
 
-export const Route = createFileRoute('/method')({
+export const Route = createFileRoute('/_shell/method')({
   head: () => ({
     meta: [
       { title: '方法与数据说明 · 多指数偏离度监控' },
@@ -53,23 +53,44 @@ export const Route = createFileRoute('/method')({
   component: MethodPage,
 })
 
+const TOC = [
+  { id: 'm1', label: '01 定义' },
+  { id: 'm2', label: '02 统计方法' },
+  { id: 'm3', label: '03 关键结论' },
+  { id: 'm35', label: '03.5 对照' },
+  { id: 'm4', label: '04 数据' },
+  { id: 'm5', label: '05 局限' },
+] as const
+
 function MethodPage() {
   return (
-    <div className="space-y-12">
-      <div className="max-w-[62ch]">
-        <p className="label-xs">Method &amp; Data</p>
-        <h1 className="mt-2 text-[32px] font-semibold leading-tight tracking-tight text-ink">
-          方法与数据说明
-        </h1>
-        <p className="mt-3 text-[13.5px] leading-relaxed text-muted">
-          这个看板只做一件事：把「某个指数现在离它的中长期均线有多远」量化出来，
-          然后用尽可能长的历史告诉你，处在这个距离上之后通常会发生什么。
-          同一套逻辑服务每一个指数，页面结构与数字口径完全一致。
-        </p>
-      </div>
+    <div className="mx-auto w-full max-w-[1120px] px-5 pb-14 pt-6 sm:px-10 sm:pt-8">
+      <div className="grid gap-6 lg:grid-cols-[170px_minmax(0,760px)] lg:gap-12">
+        <nav className="flex gap-1 overflow-x-auto border-b border-line pb-2 lg:sticky lg:top-20 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:border-b-0 lg:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {TOC.map((t) => (
+            <a
+              key={t.id}
+              href={`#${t.id}`}
+              className="shrink-0 whitespace-nowrap border-b-2 border-transparent px-1.5 py-1 text-[11.5px] text-muted hover:text-ink lg:border-b-0 lg:border-l-2 lg:border-transparent lg:px-0 lg:pl-2.5 lg:py-1"
+            >
+              {t.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="min-w-0">
+          <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Method &amp; Data</p>
+          <h1 className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em]">
+            这个看板只做一件事
+          </h1>
+          <p className="mt-2 max-w-[660px] text-[13.5px] leading-[1.8] text-ink-2">
+            把「某个指数现在离它的中长期均线有多远」量化出来，然后用尽可能长的历史告诉你，
+            处在这个距离上之后通常会发生什么。同一套逻辑服务每一个指数，页面结构与数字口径完全一致。
+          </p>
+          <div className="mt-6 space-y-7">
 
       {/* 1 */}
-      <Card className="p-6 sm:p-7">
+      <Card id="m1" className="p-0">
         <SectionHead label="01 定义" title="偏离度（乖离率）到底在量什么" />
         <div className="mt-5 grid gap-6 lg:grid-cols-[1.1fr_1fr]">
           <div className="space-y-4 text-[13px] leading-relaxed text-ink-2">
@@ -112,7 +133,7 @@ function MethodPage() {
       </Card>
 
       {/* 2 */}
-      <Card className="p-6 sm:p-7">
+      <Card id="m2" className="p-0">
         <SectionHead
           label="02 统计方法"
           title="页面里的每个数字是怎么算出来的"
@@ -198,7 +219,7 @@ function MethodPage() {
       </Card>
 
       {/* 3 */}
-      <Card className="p-6 sm:p-7">
+      <Card id="m3" className="p-0">
         <SectionHead
           label="03 关键结论"
           title="「抄底容易、逃顶难」要加上一个前提"
@@ -237,7 +258,7 @@ function MethodPage() {
       </Card>
 
       {/* 3.5 */}
-      <Card className="p-6 sm:p-7">
+      <Card id="m35" className="p-0">
         <SectionHead
           label="03.5 对照"
           title="偏离度比「最近跌了多少」多知道什么"
@@ -301,7 +322,7 @@ function MethodPage() {
       </Card>
 
       {/* 4 */}
-      <Card className="p-6 sm:p-7">
+      <Card id="m4" className="p-0">
         <SectionHead label="04 数据" title="数据来源与更新机制" />
         <dl className="mt-5 grid gap-x-10 gap-y-4 text-[12.5px] sm:grid-cols-2">
           {[
@@ -353,7 +374,7 @@ function MethodPage() {
       </Card>
 
       {/* 5 */}
-      <Card className="p-6 sm:p-7">
+      <Card id="m5" className="p-0">
         <SectionHead label="05 局限" title="这个看板不能做什么" />
         <ul className="mt-5 space-y-3 text-[12.5px] leading-relaxed text-muted">
           {[
@@ -373,6 +394,9 @@ function MethodPage() {
           本看板为研究与教学用途，所有内容不构成任何投资建议。
         </p>
       </Card>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

@@ -493,3 +493,28 @@ export const MARKET_LABEL: Record<MarketId, string> = {
   hk: '港股',
   jp: '日本',
 }
+
+/**
+ * 页脚 / 方法页的「数据来源（覆盖哪些市场）」—— **从注册表推导，不要手写**。
+ *
+ * 手写版本已经过时过一次：2026-09 加了日经225（走 Yahoo）与港股两个（走东财）之后，
+ * 页脚仍写着「Yahoo Finance（美股）· 东方财富（A 股）」。这类文案没有断言覆盖，
+ * 只能靠不硬编码来防复发。
+ */
+export const PROVIDER_COVERAGE = (() => {
+  const byProvider = new Map<ProviderId, MarketId[]>()
+  for (const def of INDICES) {
+    // 只取主源（providers[0]）：页脚是「数据来源」一句话，
+    // 完整的多源轮换链在 /method 页讲，不往页脚塞。
+    const primary = def.providers[0]
+    const markets = byProvider.get(primary) ?? []
+    if (!markets.includes(def.market)) markets.push(def.market)
+    byProvider.set(primary, markets)
+  }
+  return [...byProvider]
+    .map(
+      ([p, markets]) =>
+        `${PROVIDER_LABEL[p]}（${markets.map((m) => MARKET_LABEL[m]).join(' / ')}）`,
+    )
+    .join(' · ')
+})()

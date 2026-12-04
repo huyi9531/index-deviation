@@ -107,31 +107,11 @@ body.bare[data-layout="portrait"] .frame,body.bare[data-layout="portrait"] .devi
   --c-ink:#17181a; --c-body:#3f4247; --c-muted:#777b80; --c-faint:#9b9e9f;
   --c-line:#e6e3dd; --c-hair:rgba(23,24,26,.09); --c-wash:#f7f4ee; --c-paper:#fcfbf8;
   --c-accent:#1f5096; --c-accent-soft:#e8eef8; --c-amber:#a35a1c; --c-amber-soft:#f7ecdf;
-  --c-cn:#a23222; --c-us:#1f5096; --c-hk:#5b3fa8; --c-jp:#17607a;
-  --c-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",system-ui,sans-serif;
-  --c-series-200:#1f5096; --c-series-60:#a85e06;
+  --c-series-200:#17181a; --c-series-60:#1f5096;
   --c-water-200:#a9c0de; --c-water-60:#d3b47e; --c-grid:#e8eae5; --c-zero:#c9ccc5;
   --c-cold-band:#e9f0f9; --c-hot-band:#fbeae4;
 }
-body[data-palette="a"]{
-  --c-ink:#161616; --c-body:#3c3b38; --c-muted:#78736b; --c-faint:#9b968d;
-  --c-line:#e5e0d6; --c-hair:rgba(22,22,22,.09); --c-wash:#f6f2e9; --c-paper:#fcfaf4;
-  --c-accent:#b23a2a; --c-accent-soft:#f8e9e3;
-  --c-amber:#9a5a1a; --c-amber-soft:#f7ecdc;
-  --c-series-200:#1b1d1e; --c-series-60:#b23a2a;
-  --c-water-200:#a8a39a; --c-water-60:#c9b6a2; --c-grid:#e9e4da; --c-zero:#d1cbc0;
-  --c-cold-band:#eef1f1; --c-hot-band:#f8ece7;
-}
-body[data-palette="a"] .mdot{display:none}
-body[data-palette="c"]{
-  --c-ink:#e9e6df; --c-body:#b9b6ae; --c-muted:#8a877f; --c-faint:#6f6c65;
-  --c-line:#2a2e30; --c-hair:rgba(233,230,223,.09); --c-wash:#1b1f21; --c-paper:#121516;
-  --c-accent:#e06a54; --c-accent-soft:#2a1d1a;
-  --c-amber:#d8a03e; --c-amber-soft:#2a2418;
-  --c-series-200:#e9e6df; --c-series-60:#e06a54;
-  --c-water-200:#6f6c65; --c-water-60:#8a7a68; --c-grid:#2a2e30; --c-zero:#3a3e40;
-  --c-cold-band:#172022; --c-hot-band:#2a1d1a;
-}
+
 #chartBox svg [stroke="#1f5096"]{stroke:var(--c-series-200)}
 #chartBox svg [fill="#1f5096"]{fill:var(--c-series-200)}
 #chartBox svg [stroke="#a85e06"]{stroke:var(--c-series-60)}
@@ -253,8 +233,8 @@ body[data-palette="c"]{
 .chart-sub{font-size:11.5px;color:var(--c-muted);margin:3px 0 0}
 .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:10.5px;color:var(--c-muted)}
 .legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
-.legend .l60 i{background:#a85e06}
-.legend .l200 i{background:#1f5096}
+.legend .l60 i{background:#1f5096}
+.legend .l200 i{background:#17181a}
 .legend .lw i{background:repeating-linear-gradient(90deg,#8a8f96 0 4px,transparent 4px 7px)}
 .chart-box{position:relative;margin-top:6px;overflow:hidden}
 .chart-box svg{display:block;width:100%;height:auto}
@@ -408,11 +388,10 @@ body[data-layout="portrait"] .m-body h1{font-size:22px}
 body[data-layout="portrait"] .m-body table{display:block;overflow-x:auto;white-space:nowrap}
 </style>
 </head>
-<body data-palette="a">
+<body>
 <header class="bar">
   <div class="brand"><span class="mark" id="brand" aria-hidden="true"></span><b id="product">指数偏离度监控</b><span class="ver" id="ver">原型 v2</span></div>
   <div class="tools">
-    <div class="seg" id="palette" title="配色方向"><button data-palette="a" class="on">A 纸墨朱砂</button><button data-palette="b">B 钢蓝</button><button data-palette="c">C 夜盘</button></div>
     <button class="nbtn" id="deviceBtn" title="切桌面 / 手机">手机 390</button>
     <button class="nbtn" id="notesBtn" aria-pressed="true" title="显示 / 隐藏判断依据（N）"><span id="notesLabel">收起说明</span></button>
     <button class="fit" id="fit" hidden>适应</button>
@@ -854,8 +833,7 @@ $('#deviceBtn').addEventListener('click',toggleDevice);
 if(layout==='portrait')$('#deviceBtn').textContent='桌面 1440';
 $$('[data-view]').forEach(function(b){b.addEventListener('click',function(){setView(b.dataset.view)})});
 paintBrand();buildTabs();setView('proto');
-var pal=document.body.dataset.palette||'a'; $$('#palette button').forEach(function(b){b.classList.toggle('on',b.dataset.palette===pal)});
-$('#palette').addEventListener('click',function(e){var b=e.target.closest('[data-palette]');if(!b)return;document.body.dataset.palette=b.dataset.palette;$$('#palette button').forEach(function(x){x.classList.toggle('on',x===b)})});
+
 applyNotes(q.get('notes')!=='0');
 fit();
 go(q.get('scr')||q.get('bare')||NAV[0].id);

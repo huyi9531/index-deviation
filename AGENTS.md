@@ -75,7 +75,7 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 | `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 | `cd windows/float && build.cmd` | 编译浮窗 exe（**先 taskkill 掉运行中的实例**，见浮窗一节） |
-| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，42 条断言，退出码 0 = 全过） |
+| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，56 条断言，退出码 0 = 全过） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
 `npm_path` 相关错误——绕开方式是 node 直调：
@@ -590,7 +590,7 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 技术栈：.NET Framework 4.x + WinForms，用系统自带的
 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 直接编译成单个 exe
-（**75 KB 左右，无 dotnet SDK / MSBuild / VS 依赖**）。C# 5：无字符串插值、无 `?.`、无 `nameof`。
+（**约 100 KB，无 dotnet SDK / MSBuild / VS 依赖**）。C# 5：无字符串插值、无 `?.`、无 `nameof`。
 
 ```
 windows/float/
@@ -602,7 +602,8 @@ windows/float/
   ApiClient.cs   WebClient + 30s 硬超时 + 解析 → FloatSnapshot
   Json.cs        迷你 JSON 解析器（不引 System.Web.Extensions，否则 exe 涨到 200 KB+）
   Models.cs      IndexRow / FloatSnapshot + Fmt（偏离度格式化、北京时区、口径标签）
-  SelfTest.cs    --selftest 的 44 条纯逻辑断言
+  SelfTest.cs    --selftest 的 56 条纯逻辑断言
+  Motion.cs      纯逻辑：弹簧积分、生长进度、圆角命中（动画与点击穿透共用）
   AutoStart.cs   HKCU Run 键读写
   stub.mjs       本地 /api/all 桩，按场景返回（验三态/事件，不用等真实触发）
   shot.ps1       截一张浮窗（按 pid 枚举窗口 + DPI 感知）
@@ -657,6 +658,20 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
 从不可信恢复后的第一批只 `Rebase` 基线、不报事件 —— 否则「快照里的旧集合 → 实时的
 集合」会被当成一串真实的触发/解除。不可信时点确认是空操作（窗口照常收起，`acked` 不动）。
 
+### 过渡动效与逐像素透明（v3）
+
+三态之间不再瞬切：**窗口尺寸固定**（252×323 + 22px 阴影留白），浮窗是画在
+`UpdateLayeredWindow` 位图里的一个圆角矩形外壳，按弹簧长大/缩回；内容按**最终尺寸**
+画进两张图层（亮 252×40 / 展开 252×323），贴住正在生长的左/上边缘，只被外壳裁出来。
+
+- 弹簧：`Motion.Lively()` = ζ 0.78 / 响应周期 0.28s，实测过冲 1.3%、稳定约 330ms
+- 帧循环：`System.Threading.Timer`（5ms）+ `timeBeginPeriod(1)`，按**墙钟**积分；
+  静止时 `Change(Infinite)`，零重绘
+- 交叉淡入：暗→亮 亮层从第一帧就是实的（贴边滑出）；亮→展开 两段错开（0~28% / 12~50%）
+- 减少动画：`SPI_GETCLIENTAREAANIMATION` 关掉时直接瞬切（前庭敏感人群的伤害是真实的）
+- 命中：`WndProc` 对 `WM_NCHITTEST` 返回 `HTTRANSPARENT`，否则包围盒在桌面右下角
+  留一块看不见却吃点击的死区
+
 ### 踩过的坑（都实测过）
 
 1. **编译前必须先退出正在运行的 exe**，否则 `CS0016 另一个进程正在使用此文件`
@@ -681,11 +696,22 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
 11. **点击注入用 `PostMessage` 而不是 `mouse_event`**：自动化环境里真实鼠标事件会被
     前台窗口吞掉，测出来「点没反应」却分不清是我们的代码还是注入失败。但**拖动**必须
     移动真实光标（`SetCursorPos`）—— `OnMouseMove` 读的是 `Cursor.Position`，只发消息拖不动
-12. **窗口形状必须靠 `Region` 裁，不能只改自绘路径**：只改 `GraphicsPath` 的话，圆角
+12. **（已废弃）窗口形状必须靠 `Region` 裁，不能只改自绘路径**：只改 `GraphicsPath` 的话，圆角
     之外的三角形会被 `BackColor` 填成深色，看着仍是方的（v1 一直是这样，没人发现）。
     现在裁成「三个圆角 + 右下直角」，还要显式 `DwmSetWindowAttribute(33, DWMWCP_DONOTROUND)`，
     否则 Win11 会再给右下角磨一次圆。`Region` 算错的后果是**整个窗口不可见且不报错**，
     所以设之前先验路径尺寸（Bounds 必须覆盖窗口 90% 以上）
+13. **`Region` 裁圆角是二值掩码，一定有台阶**：实测角点 alpha 只有 `0 → 255` 一跳，
+    同一条路径直接填充则有 `40 → 96 → 183 → 247` 的渐变。40px 的 logo 上肉眼可见，
+    所以 v3 换成了逐像素 alpha（`WS_EX_LAYERED` + `UpdateLayeredWindow`）
+14. **`new Bitmap` 默认 96 DPI**：`Graphics.FromImage` 用它把 pt 折成 px，125% 屏上
+    9pt 会算成 12px（该 15px），又小又糊；必须 `bmp.SetResolution(96*scale, 96*scale)`，
+    `DrawImage` 也才会 1:1 直通（否则双三次重采样 = 一层薄雾）
+15. **透明位图上 GDI+ 会静默退回灰度抗锯齿**（ClearType 要求不透明背景）：图层必须
+    先铺一条和外壳同色的底色再画字，否则整块文字比老版本发虚
+16. **`HTTRANSPARENT` 是跨进程有效的，但 `PostMessage` 绕过了命中测试**：自动化验证
+    点击穿透要用 `WindowFromPoint`（它会走 `WM_NCHITTEST`），别用投递点击去试
+    —— 投递的消息与真实鼠标输入不是同一条路径，测出来的结论是假的
 
 ### 修改与验证流程
 
@@ -693,7 +719,7 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
 cd windows/float
 taskkill /IM IndexFloat.exe /F        :: 必须先退出，否则写不进 exe
 build.cmd                             :: 出 IndexFloat.exe
-IndexFloat.exe --selftest             :: 44 条断言，退出码 0 = 全过（离线、不联网）
+IndexFloat.exe --selftest             :: 56 条断言，退出码 0 = 全过（离线、不联网）
 IndexFloat.exe --base=http://localhost:4173   :: 连本地 preview 验证尚未部署的字段
 ```
 

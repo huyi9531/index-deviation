@@ -29,6 +29,7 @@ namespace IndexFloat
             TestEventTracker();
             TestAges();
             TestPersistence();
+            TestMotion();
 
             lines.Add(failed == 0 ? "PASS" : "FAIL (" + failed + " 项)");
             Write();
@@ -249,6 +250,53 @@ namespace IndexFloat
             back.LoadFragment(Json.AsObj(Json.Parse("{" + t.ToFragment() + "}")));
             Check("tracker.roundtrip",
                 back.Acked != null && back.Acked.Contains("a") && back.DaysOf("a") == 3);
+        }
+
+        // ── 过渡动效（弹簧 / 进度 / 命中） ──────────────────
+
+        /// <summary>
+        /// 这几条锁的是「动效的形状」而不是观感：
+        /// 收敛、过冲带、临界阻尼不过冲、进度的起止与取轴、命中的圆角与直角。
+        /// 改弹簧参数或改命中判定先跑它 —— 观感靠截图，几何靠这里。
+        /// </summary>
+        static void TestMotion()
+        {
+            Geom dark = new Geom(40, 40, 6);
+            Geom lit = new Geom(252, 40, 10);
+            Geom exp = new Geom(252, 323, 10);
+            SpringSpec lively = Motion.Lively();
+            SpringSpec steady = new SpringSpec(1.0f, 0.30f);
+
+            List<Geom> f = Motion.Record(dark, lit, lively, 120);
+            Check("motion.frames", f.Count >= 2);
+            Check("motion.converges", Math.Abs(f[f.Count - 1].W - lit.W) < 0.5f);
+
+            float over = Motion.Overshoot(dark, lit, f);
+            // 灵动档的过冲要看得见（>0.5%）但不能喧哗（<4%）—— 两个边界都要钉住，
+            // 只钉上限的话，把阻尼写成 1.0 也会“通过”，而那已经不叫灵动了。
+            Check("motion.overshoot-band", over > 0.005f && over < 0.04f);
+            float settle = Motion.SettleSeconds(lit, f);
+            Check("motion.settle", settle > 0.20f && settle < 0.45f);
+
+            List<Geom> fs = Motion.Record(dark, lit, steady, 120);
+            Check("motion.critical-no-overshoot", Motion.Overshoot(dark, lit, fs) < 0.002f);
+
+            Check("motion.progress-start", Math.Abs(Motion.Progress(dark, lit, dark)) < 1e-4f);
+            Check("motion.progress-end", Math.Abs(Motion.Progress(dark, lit, lit) - 1f) < 1e-4f);
+            Geom mid = new Geom(146, 40, 8);
+            Check("motion.progress-mid", Math.Abs(Motion.Progress(dark, lit, mid) - 0.5f) < 0.02f);
+            // 只长高的那条腿（亮 → 展开）必须用高度取进度，否则宽度不变会让进度恒为 1
+            Geom half = new Geom(252, 180, 10);
+            float ph = Motion.Progress(lit, exp, half);
+            Check("motion.progress-axis-h", ph > 0.45f && ph < 0.55f);
+
+            Check("motion.hit-center", Motion.Hit(126, 20, 252, 40, 10));
+            Check("motion.hit-edge", Motion.Hit(126, 0.5f, 252, 40, 10));
+            Check("motion.hit-corner-out", !Motion.Hit(0.5f, 0.5f, 252, 40, 10));
+            // 右下角是直角（贴屏幕角不留缺口）—— 这一点如果被“顺手改成四角圆”，
+            // 屏幕上只是角落多了个 6px 的缺口，很难一眼看出来，但点这里就点空了。
+            Check("motion.hit-square-corner", Motion.Hit(251.5f, 39.5f, 252, 40, 10));
+            Check("motion.hit-outside", !Motion.Hit(-1, 10, 252, 40, 10));
         }
 
         // ── 断言辅助 ──────────────────────────────────────────────────────

@@ -94,6 +94,10 @@ function StatsPage() {
     : ''
   const status = dash.status
   const sideLabel = ma === 'dev60' ? '60 日' : '200 日'
+  /** 当前偏离度：必须与页签同口径。这里曾写死 status.dev200，
+   *  结果切到「60 日线」时句子变成「当前 0.6%（200 日的值）的精确同类位置是
+   *  -0.5pp（60 日的统计）」——数字与统计来自两条不同的序列。 */
+  const devOfMa = ma === 'dev60' ? status.dev60 : status.dev200
 
   // 阈值表的行：固定档位 + 当前标定水位（可能不在固定档位里，如恒生科技 -20%）。
   const thresholdRows = stats.dip.map((r) => {
@@ -212,13 +216,13 @@ function StatsPage() {
             <>
               这个口径没有标定出可用的行动水位；
               {hasUp ? `上涨侧另有 ${action.up60 !== null ? `+${fmtLevel(action.up60)}%` : ''}${action.up60 !== null && action.up200 !== null ? ' / ' : ''}${action.up200 !== null ? `+${fmtLevel(action.up200)}%` : ''} 水位，但本页的阈值与复归统计是下跌侧口径，不涉及它。` : ''}
-              当前 {status.dev200.toFixed(1)}% 的精确同类位置是 {fmtExcess(analog.excess20)}
+              当前 {devOfMa.toFixed(1)}% 的精确同类位置是 {fmtExcess(analog.excess20)}
               {analogCi}。
             </>
           ) : (
             <>
               {sideLabel} {fmtLevel(level)}% 的 60 日超额是 {fmtExcess(excess60)}
-              {episodes === null || episodes <= 0 ? '' : `（${episodes} 段）`}；但当前 {status.dev200.toFixed(1)}% 的精确同类位置是{' '}
+              {episodes === null || episodes <= 0 ? '' : `（${episodes} 段）`}；但当前 {devOfMa.toFixed(1)}% 的精确同类位置是{' '}
               {fmtExcess(analog.excess20)}。两个口径都给你，不替你做决定。{analogCi}
             </>
           )}

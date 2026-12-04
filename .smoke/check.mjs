@@ -738,5 +738,50 @@ for (const path of apiPaths) {
   )
 }
 
+/**
+ * 交叉断言（证据页的当前值口径）：`/stats/:id?ma=dev60` 里那句「当前 x%」里的 x
+ * 必须是**这个页签口径**的当前偏离度。
+ *
+ * 2026-12 的真实现状：句子写死 `status.dev200`，而 `analog` 是 `analogs[ma]` ——
+ * 切到 60 日线时变成「当前 0.6%（200 日）的精确同类位置是 -0.5pp（60 日）」，
+ * 数字与统计来自两条序列。期望值直接取 `/api/<id>` 的 dev60 / dev200，不重算。
+ */
+{
+  const allJson = await (await fetch(`${B}/api/all`)).json()
+  const problems = []
+  let checked = 0
+  for (const s of allJson.indices) {
+    for (const ma of ['dev60', 'dev200']) {
+      const html = await (await fetch(`${B}/stats/${s.indexId}?ma=${ma}`)).text()
+      const text = html
+        .replace(/<!--.*?-->/g, '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+      const m = /当前\s*(-?[\d.]+)\s*%/.exec(text)
+      if (!m) {
+        problems.push(`${s.name}?ma=${ma} 找不到「当前 x%」`)
+        continue
+      }
+      const shown = Number(m[1])
+      const want = ma === 'dev60' ? s.dev60 : s.dev200
+      const other = ma === 'dev60' ? s.dev200 : s.dev60
+      checked++
+      if (!Number.isFinite(shown) || Math.abs(shown - want) > 0.11) {
+        problems.push(`${s.name}?ma=${ma} 写 ${shown}%，该口径是 ${want}%`)
+      } else if (Math.abs(want - other) > 0.2 && Math.abs(shown - other) <= 0.11) {
+        problems.push(`${s.name}?ma=${ma} 写的是另一口径的 ${other}%`)
+      }
+    }
+  }
+  const ok = problems.length === 0
+  if (!ok) bad++
+  console.log(
+    (ok ? 'OK  ' : 'FAIL') +
+      '  ' +
+      '证据页口径'.padEnd(14) +
+      (ok ? ` ${checked} 个证据页的「当前 x%」都与页签口径一致` : ' ' + problems.join('；')),
+  )
+}
+
 console.log(bad === 0 ? '\n全部通过 ✓' : `\n有 ${bad} 项未通过 ✗`)
 process.exit(bad === 0 ? 0 : 1)

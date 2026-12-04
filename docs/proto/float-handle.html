@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浮窗 · 边缘把手原型</title>
+<style>
+  :root{
+    --ink:#e6e2da; --dim:#8e8a82; --dim2:#6e6a62;
+    --green:#3eb07c; --red:#de6a5c; --amber:#d8a03e; --blue:#4a90d9;
+    --shell-hi:#181c20; --shell-lo:#0b0d10;
+    --page:#eef0f3; --page-ink:#20242a; --page-dim:#6b7280;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--page); color:var(--page-ink);
+    font:14px/1.5 "Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ── 评审工具条 ─────────────────────────────────────── */
+  .toolbar{
+    display:flex; align-items:center; gap:18px; flex-wrap:wrap;
+    padding:12px 20px; border-bottom:1px solid rgba(0,0,0,.07);
+    background:rgba(255,255,255,.72); backdrop-filter:blur(8px);
+    position:sticky; top:0; z-index:50;
+  }
+  .toolbar h1{font-size:14px; font-weight:600; margin:0; letter-spacing:.01em}
+  .toolbar h1 span{color:var(--page-dim); font-weight:400; margin-left:6px}
+  .seg{display:inline-flex; border:1px solid rgba(0,0,0,.12); border-radius:8px; overflow:hidden}
+  .seg button{
+    appearance:none; border:0; background:transparent; padding:5px 14px;
+    font:inherit; font-size:12px; color:var(--page-dim); cursor:pointer;
+  }
+  .seg button + button{border-left:1px solid rgba(0,0,0,.08)}
+  .seg button[aria-pressed="true"]{background:#20242a; color:#fff}
+  .toolbar label{font-size:12px; color:var(--page-dim); display:inline-flex; align-items:center; gap:6px; cursor:pointer}
+  .toolbar input{accent-color:#20242a}
+  .spacer{flex:1}
+
+  /* ── 桌面切片（1× 逻辑尺寸，默认 2× 放大） ───────────── */
+  .wrap{padding:26px 20px 40px; display:flex; justify-content:center}
+  .desk{zoom:2; position:relative; width:600px; height:440px;
+    border-radius:10px; overflow:hidden;
+    box-shadow:0 20px 50px rgba(18,24,32,.18), 0 0 0 1px rgba(18,24,32,.08);
+    background:#e9eef4;
+  }
+  .desk.dark{
+    background:#0b0e13;
+    box-shadow:0 20px 50px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.06);
+  }
+
+  /* 壁纸：一条柔和的斜向光，不要抢戏 */
+  .wall{position:absolute; inset:0; overflow:hidden}
+  .wall::before{
+    content:""; position:absolute; width:520px; height:520px; border-radius:50%;
+    right:-140px; top:-180px;
+    background:radial-gradient(circle at 40% 40%, rgba(160,190,220,.55), rgba(160,190,220,0) 66%);
+    filter:blur(6px);
+  }
+  .wall::after{
+    content:""; position:absolute; width:380px; height:380px; border-radius:50%;
+    left:-140px; bottom:-190px;
+    background:radial-gradient(circle at 50% 50%, rgba(190,175,150,.35), rgba(190,175,150,0) 68%);
+    filter:blur(8px);
+  }
+  .desk.dark .wall::before{background:radial-gradient(circle at 40% 40%, rgba(50,80,110,.45), rgba(50,80,110,0) 66%)}
+  .desk.dark .wall::after{background:radial-gradient(circle at 50% 50%, rgba(90,70,45,.28), rgba(90,70,45,0) 68%)}
+
+  /* 任务栏：确认把手贴的是「屏幕底边」，不是浮在空中 */
+  .taskbar{
+    position:absolute; left:0; right:0; bottom:0; height:60px;
+    display:flex; align-items:center; justify-content:flex-end; padding:0 18px;
+    background:rgba(255,255,255,.74); backdrop-filter:blur(10px);
+    border-top:1px solid rgba(20,30,40,.08);
+  }
+  .desk.dark .taskbar{background:rgba(16,20,26,.82); border-top-color:rgba(255,255,255,.06)}
+  .clock{display:flex; flex-direction:column; align-items:flex-end; line-height:1.15; color:#2c333c}
+  .desk.dark .clock{color:#d9dde3}
+  .clock .t{font:600 12px/1.2 Consolas,monospace; letter-spacing:.02em}
+  .clock .d{font-size:10px; color:#7b8794}
+  .desk.dark .clock .d{color:#7f8a98}
+
+  /* ── 浮窗 ───────────────────────────────────────────── */
+  .widget{
+    position:absolute; right:0; bottom:60px; width:252px; height:336px;
+    /* 内容层的坐标原点在 shell 左上角；shell 从右下角长出来 */
+  }
+  .shell{
+    position:absolute; right:0; bottom:0;
+    width:40px; height:12px;
+    border-radius:6px 6px 0 6px;
+    overflow:hidden;
+    background:linear-gradient(180deg,var(--shell-hi),var(--shell-lo));
+    box-shadow:
+      inset 0 0 0 1px rgba(255,255,255,.065),
+      inset 0 1px 0 rgba(255,255,255,.07),
+      -4px -4px 14px rgba(8,10,12,.18);
+    transition:
+      width .32s cubic-bezier(.22,.9,.28,1.02),
+      height .32s cubic-bezier(.22,.9,.28,1.02),
+      border-radius .32s cubic-bezier(.22,.9,.28,1.02),
+      box-shadow .2s ease,
+      background .12s ease;
+  }
+  /* 把手是贴边的，不要阴影；阴影会让它变回「浮起来的牌子」 */
+  .widget[data-mode="dark"] .shell{
+    box-shadow:
+      inset 0 0 0 1px rgba(255,255,255,.065),
+      inset 0 1px 0 rgba(255,255,255,.07);
+  }
+  .widget[data-mode="lit"] .shell{width:252px; height:40px; border-radius:10px 10px 0 10px}
+  .widget[data-mode="exp"] .shell{width:252px; height:336px; border-radius:10px 10px 0 10px}
+
+  /* 悬停：只在暗态；命中区是 40×40，提亮整块小舌 */
+  .widget[data-mode="dark"].hot .shell{
+    background:linear-gradient(180deg,#20252b,#11151a);
+  }
+  .widget[data-mode="dark"].hot .chev{color:var(--ink)}
+
+  .layer{
+    position:absolute; left:0; top:0; width:252px;
+    opacity:0; pointer-events:none;
+    transition:opacity .18s ease;
+  }
+  .layer-lit{height:40px}
+  .layer-exp{height:336px}
+
+  .widget[data-mode="lit"] .layer-lit{opacity:1}
+  .widget[data-mode="exp"] .layer-lit{opacity:0}
+  .widget[data-mode="lit"] .layer-exp{opacity:0}
+  .widget[data-mode="exp"] .layer-exp{opacity:1}
+  .widget[data-mode="lit"] .layer-lit{pointer-events:auto}
+  .widget[data-mode="exp"] .layer-exp{pointer-events:auto}
+
+  /* 亮态：事件条 */
+  .bar{height:40px; display:flex; align-items:center; gap:8px; padding:0 12px}
+  .ev-name{color:var(--ink); font-size:12px; white-space:nowrap}
+  .ev-val{margin-left:auto; color:var(--green); font:12px/1 Consolas,monospace; white-space:nowrap}
+  .ev-time{color:var(--dim); font:12px/1 Consolas,monospace; white-space:nowrap}
+
+  /* 展开态 */
+  .head{height:38px; display:flex; align-items:center; padding:0 12px; color:var(--dim); font-size:12px}
+  .head b{color:var(--ink); font-weight:700; margin-right:4px}
+  .rows{height:260px}
+  .row{position:relative; height:26px; display:flex; align-items:center; padding:0 12px}
+  .row .name{color:var(--ink); font-size:12px; white-space:nowrap}
+  .row .lab{margin-left:auto; margin-right:8px; color:var(--dim); font-size:10px; white-space:nowrap}
+  .row .val{width:64px; text-align:right; color:var(--dim); font:12px/1 Consolas,monospace; white-space:nowrap}
+  .row.on::before{
+    content:""; position:absolute; left:4px; top:5px; bottom:5px; width:2px;
+    background:var(--green); border-radius:1px;
+  }
+  .row.on .val{color:var(--green)}
+  .row:hover{background:rgba(255,255,255,.045)}
+  .foot{
+    height:38px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 12px; color:var(--dim); font-size:10px;
+  }
+  .foot .ft{font:12px/1 Consolas,monospace}
+
+  /* 把手：40×12 的小舌；只负责「往哪拉」 */
+  .handle{
+    position:absolute; right:0; bottom:0; width:40px; height:12px;
+    display:flex; align-items:center; justify-content:center;
+    color:var(--dim);
+    opacity:1; transition:opacity .14s ease;
+    pointer-events:none;
+  }
+  .widget[data-mode="lit"] .handle,
+  .widget[data-mode="exp"] .handle{opacity:0}
+  .chev{width:10px; height:6px; display:block}
+
+  /* 40×40 命中区：默认不可见，勾选后显示虚线 */
+  .hit{
+    position:absolute; right:0; bottom:0; width:40px; height:40px;
+    z-index:20; pointer-events:none;
+  }
+  .widget[data-mode="dark"] .hit{pointer-events:auto; cursor:pointer}
+  .hit-label{
+    display:none; position:absolute; left:4px; top:3px;
+    font:9px/1 Consolas,monospace; letter-spacing:.02em;
+    color:rgba(255,255,255,.42);
+  }
+  .desk:not(.dark) .hit-label{color:rgba(20,30,40,.38)}
+  .desk.show-hit .hit{
+    border:1px dashed rgba(255,255,255,.38);
+    border-radius:4px;
+  }
+  .desk:not(.dark).show-hit .hit{border-color:rgba(20,30,40,.32)}
+  .desk.show-hit .hit-label{display:block}
+
+  /* 真机 1× 的参考：不参与交互，只给尺寸感 */
+  .note{max-width:1120px; margin:0 auto; padding:0 20px; color:var(--page-dim); font-size:12px; line-height:1.7}
+  .note code{font-family:Consolas,monospace; color:#3b424c}
+  .note b{color:var(--page-ink); font-weight:600}
+</style>
+</head>
+<body>
+
+<header class="toolbar">
+  <h1>浮窗 · 暗态入口 = 边缘把手<span>原型 · 2026-12-04</span></h1>
+  <div class="seg" role="group" aria-label="状态">
+    <button data-mode="dark" aria-pressed="true">暗</button>
+    <button data-mode="lit" aria-pressed="false">亮</button>
+    <button data-mode="exp" aria-pressed="false">展开</button>
+  </div>
+  <label><input id="showHit" type="checkbox"> 显示 40×40 命中区</label>
+  <label><input id="darkDesk" type="checkbox"> 深色桌面</label>
+  <label><input id="oneX" type="checkbox"> 1:1（96 DPI）</label>
+  <span class="spacer"></span>
+  <span style="font-size:12px;color:var(--page-dim)">默认 2× · 1:1 = 96 DPI</span>
+</header>
+
+<main class="wrap">
+  <div class="desk" id="desk">
+    <div class="wall"></div>
+    <div class="taskbar">
+      <div class="clock"><span class="t">15:34</span><span class="d">2026/12/4</span></div>
+    </div>
+
+    <div class="widget" id="widget" data-mode="dark">
+      <div class="shell" id="shell">
+        <div class="layer layer-lit" id="lit">
+          <div class="bar">
+            <span class="ev-name">沪深300</span>
+            <span class="ev-val">低 11.20%</span>
+            <span class="ev-time">15:34</span>
+          </div>
+        </div>
+
+        <div class="layer layer-exp" id="exp">
+          <div class="head" id="head"><b>5</b><span>个跌到低位</span></div>
+          <div class="rows" id="rows"></div>
+          <div class="foot" id="foot">
+            <span>指数偏离监控 by AI指挥家</span>
+            <span class="ft">15:34</span>
+          </div>
+        </div>
+
+        <div class="handle" aria-hidden="true">
+          <svg class="chev" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 5 5 1 9 5"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="hit" id="hit" aria-label="展开">
+        <span class="hit-label">40×40</span>
+      </div>
+    </div>
+  </div>
+</main>
+
+<p class="note">
+  <b>看什么：</b>暗态是一条 <code>40×12</code> 的小舌，贴在屏幕底边、右下直角；
+  可见的只有它，命中区是它上方的 <code>40×40</code>（勾选「显示命中区」可见）。
+  鼠标进来整块提亮，点击才展开——没有温度计、没有正方形、没有品牌。
+  事件时小舌长成 <code>252×40</code> 的事件条，点开长成 <code>252×336</code> 的面板；
+  三次生长共用右下角锚点。默认 2× 是评审放大；勾「1:1（96 DPI）」才是实机逻辑尺寸，
+  125% 屏再乘 1.25。
+</p>
+
+<script>
+  const widget = document.querySelector('#widget');
+  const desk = document.querySelector('#desk');
+  const hit = document.querySelector('#hit');
+  const buttons = [...document.querySelectorAll('.seg button')];
+
+  const rows = [
+    ['创业板指','200日偏离','-35.89%', true],
+    ['恒生科技','200日偏离','-28.36%', true],
+    ['中证500','200日偏离','-19.49%', true],
+    ['中证A500','200日偏离','-16.26%', true],
+    ['沪深300','200日偏离','-13.10%', true],
+    ['恒生指数','60日偏离','-6.65%', false],
+    ['日经225','60日偏离','-5.58%', false],
+    ['纳斯达克100','60日偏离','-4.62%', false],
+    ['标普500','60日偏离','-2.36%', false],
+    ['科创50','60日偏离','-2.03%', false],
+  ];
+  const rowsEl = document.querySelector('#rows');
+  for (const [n, l, v, on] of rows) {
+    const row = document.createElement('div');
+    row.className = 'row' + (on ? ' on' : '');
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = n;
+    const lab = document.createElement('span');
+    lab.className = 'lab';
+    lab.textContent = l;
+    const val = document.createElement('span');
+    val.className = 'val';
+    val.textContent = v;
+    row.append(name, lab, val);
+    rowsEl.append(row);
+  }
+
+  function setMode(mode){
+    widget.dataset.mode = mode;
+    widget.classList.remove('hot');
+    buttons.forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+  }
+
+  buttons.forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+  // 暗态：整块都是按钮；点小舌展开（不做悬停展开）
+  hit.addEventListener('mouseenter', () => {
+    if (widget.dataset.mode === 'dark') widget.classList.add('hot');
+  });
+  hit.addEventListener('mouseleave', () => widget.classList.remove('hot'));
+  hit.addEventListener('click', () => setMode('exp'));
+
+  // 亮态点条、展开态点头/脚，顺序与真机一致
+  document.querySelector('#lit').addEventListener('click', () => setMode('exp'));
+  document.querySelector('#head').addEventListener('click', () => setMode('dark'));
+  document.querySelector('#foot').addEventListener('click', () => setMode('dark'));
+
+  document.querySelector('#showHit').addEventListener('change', e => {
+    desk.classList.toggle('show-hit', e.target.checked);
+  });
+  document.querySelector('#darkDesk').addEventListener('change', e => {
+    desk.classList.toggle('dark', e.target.checked);
+  });
+  document.querySelector('#oneX').addEventListener('change', e => {
+    desk.style.zoom = e.target.checked ? '1' : '2';
+  });
+
+  // 方便截图/分享：?mode=lit / ?mode=exp / ?hit=1 / ?desk=dark / ?one=1
+  const q = new URLSearchParams(location.search);
+  const m = q.get('mode');
+  if (m === 'lit' || m === 'exp' || m === 'dark') setMode(m);
+  if (q.get('hit') === '1') {
+    document.querySelector('#showHit').checked = true;
+    desk.classList.add('show-hit');
+  }
+  if (q.get('desk') === 'dark') {
+    document.querySelector('#darkDesk').checked = true;
+    desk.classList.add('dark');
+  }
+  if (q.get('one') === '1') {
+    document.querySelector('#oneX').checked = true;
+    desk.style.zoom = '1';
+  }
+</script>
+</body>
+</html>

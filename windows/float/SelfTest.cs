@@ -14,16 +14,19 @@ namespace IndexFloat
     static class SelfTest
     {
         static int failed;
+        static int total;
         static List<string> lines = new List<string>();
 
         public static int Run()
         {
             failed = 0;
+            total = 0;
             lines.Clear();
 
             TestBasics();
             TestUnicode();
             TestNumbers();
+            TestFormatting();
             TestMalformed();
             TestRealPayloadShape();
             TestEventTracker();
@@ -31,6 +34,7 @@ namespace IndexFloat
             TestPersistence();
             TestMotion();
 
+            lines.Add("checks=" + total);
             lines.Add(failed == 0 ? "PASS" : "FAIL (" + failed + " 项)");
             Write();
             return failed == 0 ? 0 : 1;
@@ -70,6 +74,21 @@ namespace IndexFloat
             double? maybe = Json.GetNumOrNull(o, "a");
             Check("num.nullable", maybe.HasValue && Math.Abs(maybe.Value + 11.5) < 1e-9);
             Check("num.nullable-missing", !Json.GetNumOrNull(o, "nope").HasValue);
+        }
+
+        /// <summary>
+        /// 显示口径。亮态那句话必须带方向词 —— 裸数字会被读成「涨跌幅」。
+        /// </summary>
+        static void TestFormatting()
+        {
+            Check("fmt.dev-negative", Fmt.Dev(-35.89) == "-35.89%");
+            Check("fmt.dev-positive", Fmt.Dev(4.9) == "+4.90%");
+            Check("fmt.dev-zero", Fmt.Dev(0) == "0.00%");
+            Check("fmt.event-down", Fmt.EventValue(-35.89) == "低 35.89%");
+            Check("fmt.event-up", Fmt.EventValue(12.3) == "高 12.30%");
+            Check("fmt.event-small", Fmt.EventValue(-0.05) == "低 0.05%");
+            Check("fmt.label-60", Fmt.DevLabel("dev60") == "60日偏离");
+            Check("fmt.label-200", Fmt.DevLabel("dev200") == "200日偏离");
         }
 
         static void TestMalformed()
@@ -303,6 +322,7 @@ namespace IndexFloat
 
         static void Check(string name, bool ok)
         {
+            total++;
             if (ok) return;
             failed++;
             lines.Add("FAIL  " + name);

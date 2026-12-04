@@ -6,7 +6,6 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -16,12 +15,12 @@ namespace IndexFloat
     /// <summary>
     /// 常驻浮窗。一个窗口、一个 UI 线程、全部自绘。
     ///
-    /// v3「会长的牌子」：窗口固定成最大尺寸（252×323 + 阴影留白），真正的浮窗是画在
+    /// v3「会长的牌子」：窗口固定成最大尺寸（252×336 + 阴影留白），真正的浮窗是画在
     /// 位图里的一个圆角矩形外壳，按弹簧长大/缩回；内容按**最终尺寸**排好、贴住正在生长的
     /// 左/上边缘，只被外壳裁剪露出 —— 中途不重排。
     ///
     /// 为什么必须逐像素透明（WS_EX_LAYERED + UpdateLayeredWindow）：
-    /// ① 圆角用 Region 裁是二值掩码，实测角点 alpha 只有 0/255 两档跳变，40px 的 logo 上
+    /// ① 圆角用 Region 裁是二值掩码，实测角点 alpha 只有 0/255 两档跳变，40px 的块上
     ///    能看出台阶；② 没有逐像素 alpha 就没有软阴影，牌子读起来像壁纸的一部分；
     /// ③ 每帧改窗口尺寸+重建 Region 会闪（微软文档自己写 layered window 才
     ///    "without the flickering typical of complex window regions"）。
@@ -31,16 +30,19 @@ namespace IndexFloat
     {
         // 设计尺寸，全部是 96 DPI 下的逻辑像素；实际像素 = 逻辑 * scale
         const int BaseWidth = 252;
-        const int BaseHeight = 323;    // 38 + 26×10 + 25，展开态的最大高度
+        const int BaseHeight = 336;    // 38 + 26×10 + 38，上下留白对称（原来脚注 25，底边显窄）
         const int CollapsedHeight = 40;
-        // 暗态是 1:1 —— 整块就是 logo 本身，不再是一条药丸里塞个 16px 记号
+        // 暗态是一条 40×12 的小舌（不是 40×40 logo）：它只回答「往哪拉」。
         const int DarkWidth = 40;
-        const int DarkHeight = 40;
+        const int DarkHeight = 12;
+        const int HitSize = 40;        // 可见 12 高，命中仍是 40×40
         const int HeaderHeight = 38;   // 展开后头部高度
         const int RowHeight = 26;
-        const int FooterHeight = 25;
+        const int FooterHeight = 38;   // 与 HeaderHeight 相同：列表上下各一条同宽的留白
         const int MaxRows = 10;
-        const int DetailHeight = 230;
+        // 详情卡去掉重复行之后 190 就够（原 230 是为「偏离 + 口径 + 脚注」三行留的）
+        const int DetailHeight = 190;
+        const int DetailDaysHeight = 22;   // 没有「本机记录」时卡片再矮一条
         const int ShadowPad = 22;      // 左/上留给投影的留白（右/下贴着屏幕边，用不上）
 
         enum Mode
@@ -53,10 +55,12 @@ namespace IndexFloat
             Expanded,
         }
 
-        // 三色三语义，永不重叠（见 float-spec.md 第 3 节）
-        static readonly Color Blue = Color.FromArgb(0x4A, 0x90, 0xD9);   // 系统在工作
-        static readonly Color Amber = Color.FromArgb(0xD8, 0xA0, 0x3E);  // 数据旧了
-        static readonly Color Gray = Color.FromArgb(0x6E, 0x6A, 0x62);   // 无事
+        // 颜色账本：绿/红 = 位置，蓝 = 可操作，琥珀 = 数据不可信，灰 = 中性/快照。
+        // 每个色族只准说一件事（见 float-spec.md 第 3 节）。
+        static readonly Color Blue = Color.FromArgb(0x4A, 0x90, 0xD9);
+        static readonly Color LinkHot = Color.FromArgb(0x7A, 0xB6, 0xE8); // 链接悬停：同色相，提亮
+        static readonly Color Amber = Color.FromArgb(0xD8, 0xA0, 0x3E);  // 只表示：数据不可信
+        static readonly Color Gray = Color.FromArgb(0x6E, 0x6A, 0x62);   // 快照 / 中性
         static readonly Color Down = Color.FromArgb(0x3E, 0xB0, 0x7C);   // 低于均价
         static readonly Color Up = Color.FromArgb(0xDE, 0x6A, 0x5C);     // 高于均价
         static readonly Color TextMain = Color.FromArgb(0xE6, 0xE2, 0xDA);
@@ -75,7 +79,6 @@ namespace IndexFloat
         // 图层：内容按最终尺寸画好，动画时只做 alpha 与裁剪
         Bitmap layerLit;
         Bitmap layerExp;
-        Bitmap markBmp;               // 已缩到 Px(40) 的 logo
         int expPaintH;                // 展开层里脚注的基准高度（= 当前行数决定的高度）
 
         // 逐像素透明画布
@@ -111,8 +114,17 @@ namespace IndexFloat
         Font fMono;    // 9pt 等宽数字
         Font fSmall;   // 8pt
         Font fTiny;    // 7.5pt
-        Font fTitle;   // 10.5pt
+        Font fHeadStrong; // 9pt 粗：头部的数字（用字重拿层级，不放大字号）
+        Font fTitle;   // 10.5pt 粗：详情卡标题
         Font fLink;    // 8.5pt
+
+        // 悬停：指针平台的基本功。行/头部/脚注/链接各自一个命中态，
+        // 只在变化时重画图层（同一行里移动不会反复重建）。
+        int hoverRow = -1;
+        bool hoverLink;
+        bool hoverHeader;
+        bool hoverFooter;
+        bool hoverBody;
 
         // 拖动：区分「点一下」和「按住拖」，阈值 3 逻辑像素
         bool dragging;
@@ -176,6 +188,10 @@ namespace IndexFloat
         void BuildMenu()
         {
             menu = new ContextMenuStrip();
+            // 菜单是同一块浮窗的功能层，材质必须一致：默认的系统浅灰一右键就露馅。
+            menu.Renderer = new DarkMenuRenderer();
+            menu.BackColor = DarkMenuRenderer.Back;
+            menu.ForeColor = TextMain;
 
             ToolStripMenuItem auto = new ToolStripMenuItem("开机自启");
             auto.Checked = AutoStart.IsEnabled();
@@ -220,6 +236,21 @@ namespace IndexFloat
             menu.Items.Add("退出", null, delegate { Close(); });
 
             menu.Opening += delegate { RefreshMenuState(); };
+            menu.Opened += delegate { ApplyMenuRegion(); };
+            menu.SizeChanged += delegate { ApplyMenuRegion(); };
+        }
+
+        /// <summary>
+        /// 菜单圆角。Region 是二值掩码，但菜单永远贴在深色面板上，
+        /// 台阶在深色底上不可见；不裁的话就是一块直角方块，和卡片的 8px 圆角对不上。
+        /// </summary>
+        void ApplyMenuRegion()
+        {
+            if (menu == null || menu.ClientSize.Width <= 0 || menu.ClientSize.Height <= 0) return;
+            using (GraphicsPath p = RoundRect(menu.ClientRectangle, Px(8)))
+            {
+                menu.Region = new Region(p);
+            }
         }
 
         void RefreshMenuState()
@@ -241,10 +272,11 @@ namespace IndexFloat
             fMono = new Font("Consolas", 9f);
             fSmall = new Font("Microsoft YaHei UI", 8f);
             fTiny = new Font("Microsoft YaHei UI", 7.5f);
-            fTitle = new Font("Microsoft YaHei UI", 10.5f);
+            fHeadStrong = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+            fTitle = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold);
             fLink = new Font("Microsoft YaHei UI", 8.5f);
+            menu.Font = fName;   // 右键菜单与面板同一套字（BuildMenu 在字体创建之前跑）
 
-            LoadMark();
             CreateSurface();
             RebuildLayers();
 
@@ -258,40 +290,6 @@ namespace IndexFloat
             PlaceAtCorner();
             Render();
             Log("load mode=" + mode + " win=" + winW + "x" + winH + " loc=" + Location + " scale=" + scale);
-        }
-
-        /// <summary>
-        /// 暗态的记号：从嵌入资源取 Logo.png（/resource:Logo.png），不走 ico 的帧：
-        /// ico 里 256 那一帧是 PNG 压缩存储，.NET Framework 的 Icon 读得了却画不出来
-        /// （DrawIcon 报「参数 picture 必须可用作 Icon 的图片」，实测踩过）。
-        /// </summary>
-        void LoadMark()
-        {
-            try
-            {
-                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Logo.png"))
-                {
-                    if (s == null) { Log("logo resource missing"); return; }
-                    using (Image img = Image.FromStream(s))
-                    {
-                        // 预缩到暗态实际尺寸：动画里还要从 40 缩到 6，
-                        // 每帧从 512 直接缩会又慢又糊
-                        int d = Px(DarkWidth);
-                        markBmp = new Bitmap(d, d, PixelFormat.Format32bppArgb);
-                        using (Graphics g = Graphics.FromImage(markBmp))
-                        {
-                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                            g.Clear(Color.Transparent);
-                            g.DrawImage(img, new Rectangle(0, 0, d, d));
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log("load mark failed: " + ex.Message);
-            }
         }
 
         protected override void OnShown(EventArgs e)
@@ -582,8 +580,8 @@ namespace IndexFloat
 
         /// <summary>
         /// 画一帧：阴影 → 外壳 → 内容（被外壳裁剪）→ 描边，然后提交给 DWM。
-        /// 内容层的顺序是「展开 → 亮 → 暗」：暗态 logo 压在最上面，
-        /// 它收缩成圆点的过程才不会被底下的文字盖住。
+        /// 内容层的顺序是「展开 → 亮 → 暗」：暗态把手压在最上面，
+        /// 它淡出的过程才不会被底下的文字盖住。
         /// </summary>
         void Render()
         {
@@ -591,6 +589,16 @@ namespace IndexFloat
             cg.ResetTransform();
             cg.ResetClip();
             cg.Clear(Color.Transparent);
+
+            // 暗态的命中区是 40×40，但可见的只有 12 高；UpdateLayeredWindow 的命中测试
+            // 看 alpha —— 全透明的地方系统根本不派鼠标消息。用 alpha=1 的近乎透明填充
+            // 把它「点亮」给系统看，肉眼不可见。
+            if (mode == Mode.Dark)
+            {
+                int hs = Px(HitSize);
+                using (SolidBrush hit = new SolidBrush(Color.FromArgb(1, 0, 0, 0)))
+                    cg.FillRectangle(hit, winW - hs, winH - hs, hs, hs);
+            }
 
             int w = (int)Math.Round(cur.W);
             int h = (int)Math.Round(cur.H);
@@ -607,7 +615,8 @@ namespace IndexFloat
             float aDark, aLit, aExp;
             Alphas(p, out aDark, out aLit, out aExp);
 
-            DrawShadow(body, r);
+            // 暗态是一条贴边的把手，不要阴影 —— 阴影会让它重新变成「浮起来的牌子」。
+            if (mode != Mode.Dark) DrawShadow(body, r);
 
             using (GraphicsPath path = BuildPath(body, r))
             {
@@ -626,7 +635,15 @@ namespace IndexFloat
 
                 if (aExp > 0f) DrawAlpha(layerExp, new Rectangle(0, 0, layerExp.Width, layerExp.Height), aExp);
                 if (aLit > 0f) DrawAlpha(layerLit, new Rectangle(0, 0, layerLit.Width, layerLit.Height), aLit);
-                if (aDark > 0f) DrawDark(p, aDark);
+                if (aDark > 0f) DrawHandle(aDark);
+
+                // 暗态悬停：整块提亮一层（4~5%），让「可找」由交互承担。
+                // 画在色层之后、描边之前；图层本身不重建，只有一个矩形。
+                if (mode == Mode.Dark && hoverBody)
+                {
+                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(12, 255, 255, 255)))
+                        cg.FillRectangle(hb, 0, 0, w, h);
+                }
 
                 cg.Restore(st);
 
@@ -650,12 +667,13 @@ namespace IndexFloat
 
         /// <summary>
         /// 各层的透明度。这套曲线与原型一致：
-        /// 暗→亮：logo 在前 40% 让位，亮层从第一帧就是实的（贴边滑出，不淡入）；
+        /// 暗→亮：把手在前 40% 淡出，亮层从第一帧就是实的（贴边滑出，不淡入）；
         /// 亮→展开：亮层淡出、展开层从 12% 开始淡入，两段错开才不会同时占满头部。
         /// </summary>
         void Alphas(float p, out float aDark, out float aLit, out float aExp)
         {
             bool fromExp = fromMode == Mode.Expanded;
+            bool fromDark = fromMode == Mode.Dark;
             if (mode == Mode.Dark)
             {
                 aDark = Smooth(0.45f, 0.95f, p);
@@ -664,44 +682,45 @@ namespace IndexFloat
             }
             else if (mode == Mode.Lit)
             {
-                aDark = 1f - Smooth(0.10f, 0.40f, p);
+                // 只有从暗态出发才有把手淡出这段；亮→亮（展开收起）时把手根本不该存在。
+                aDark = fromDark ? 1f - Smooth(0.10f, 0.40f, p) : 0f;
                 aLit = fromExp ? Smooth(0.25f, 0.65f, p) : 1f;
                 aExp = fromExp ? 1f - Smooth(0f, 0.25f, p) : 0f;
             }
             else
             {
-                aDark = 1f - Smooth(0.10f, 0.40f, p);
+                aDark = fromDark ? 1f - Smooth(0.10f, 0.40f, p) : 0f;
                 aLit = 1f - Smooth(0f, 0.28f, p);
                 aExp = Smooth(0.12f, 0.50f, p);
             }
         }
 
         /// <summary>
-        /// 暗态 logo → 亮态圆点：绕 (15,20) 收缩（正是 led 的圆心），
-        /// 所以看起来是「logo 溶成了一颗圆点」，而不是换了个东西。
+        /// 暗态的把手：40×12 的小舌 + 向上 chevron。没有 logo —— 暗态没有信息，
+        /// 它只回答「往哪拉」。把手钉在 body 的右下角；body 长大后它留在底边并淡出。
         /// </summary>
-        void DrawDark(float p, float alpha)
+        void DrawHandle(float alpha)
         {
-            if (markBmp == null) return;
-            float s;
-            if (mode == Mode.Dark) s = 0.15f + 0.85f * Smooth(0f, 1f, p);
-            else s = 1f - 0.85f * Smooth(0f, 0.32f, p);
+            int w = (int)Math.Round(cur.W);
+            int h = (int)Math.Round(cur.H);
+            if (w < 1 || h < 1) return;
 
-            // 满尺寸时中心必须在 (20,20)，否则 40×40 的图会整体左偏 5px；
-            // 收小后中心要挪到 led 的圆心 (15,20)，两者之间线性过渡 ——
-            // 看起来才是「logo 溶进圆点」，而不是「凭空换了个东西」。
-            float travel = (s - 0.15f) / 0.85f;
-            if (travel < 0f) travel = 0f;
-            if (travel > 1f) travel = 1f;
-            float cx = Px(15f + 5f * travel);
-            float cy = Px(20);
-            float side = Px(DarkWidth) * s;
-            Rectangle dst = new Rectangle(
-                (int)Math.Round(cx - side / 2f),
-                (int)Math.Round(cy - side / 2f),
-                Math.Max(1, (int)Math.Round(side)),
-                Math.Max(1, (int)Math.Round(side)));
-            DrawAlpha(markBmp, dst, alpha);
+            float cx = w - Px(DarkWidth / 2f);
+            float cy = h - Px(DarkHeight / 2f);
+            float dx = Px(4f);
+            float dy = Px(2f);
+            Color c = hoverBody ? TextMain : TextDim;
+            using (Pen pen = new Pen(Color.FromArgb((int)(255 * alpha), c), Math.Max(1f, Px(1.4f))))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                cg.DrawLines(pen, new PointF[] {
+                    new PointF(cx - dx, cy + dy),
+                    new PointF(cx, cy - dy),
+                    new PointF(cx + dx, cy + dy)
+                });
+            }
         }
 
         /// <summary>整层按 alpha 合成（逐像素乘 alpha，文字与图标一起淡）</summary>
@@ -879,8 +898,19 @@ namespace IndexFloat
         }
 
         /// <summary>
+        /// 命中区：暗态看得见的只有 40×12 的小舌，但可点是它上方的 40×40
+        /// （鼠标进来就能亮、就能点）；其余状态就是外壳本身。
+        /// </summary>
+        Rectangle HitBox()
+        {
+            if (mode != Mode.Dark) return BodyBox();
+            int w = Px(HitSize);
+            return new Rectangle(winW - w, winH - w, w, w);
+        }
+
+        /// <summary>
         /// 逐像素透明的窗口不做这个，桌面上就会有一块看不见却吃点击的死区
-        /// —— 窗口的包围盒是 252×323 + 留白，而看得见的可能只有 40×40。
+        /// —— 窗口的包围盒是 252×336 + 留白，而看得见的可能只有 40×12。
         /// </summary>
         protected override void WndProc(ref Message m)
         {
@@ -891,10 +921,15 @@ namespace IndexFloat
                 int lp = (int)m.LParam;
                 Point screen = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
                 Point client = PointToClient(screen);
-                Rectangle b = BodyBox();
-                float r = Math.Min(cur.R, Math.Min(b.Width, b.Height) / 2f);
+                Rectangle b = HitBox();
+                float r = mode == Mode.Dark
+                    ? Px(6f)
+                    : Math.Min(cur.R, Math.Min(b.Width, b.Height) / 2f);
                 if (!Motion.Hit(client.X - b.X, client.Y - b.Y, b.Width, b.Height, r))
                 {
+                    // 鼠标从体内移到透明区时，窗体会收不到 MouseLeave（包围盒没变），
+                    // 所以命中测试是清掉悬停最可靠的地方。
+                    if (!dragging) ClearHover();
                     m.Result = (IntPtr)HTTRANSPARENT;
                     return;
                 }
@@ -907,7 +942,7 @@ namespace IndexFloat
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Right) menu.Show(this, e.Location);
+            if (e.Button == MouseButtons.Right) ShowMenu(e.Location);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -923,7 +958,11 @@ namespace IndexFloat
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (!dragging) return;
+            if (!dragging)
+            {
+                UpdateHover(e.Location);
+                return;
+            }
             Point now = Cursor.Position;
             int dx = now.X - dragCursorStart.X;
             int dy = now.Y - dragCursorStart.Y;
@@ -946,6 +985,97 @@ namespace IndexFloat
             dragging = false;
             if (dragMoved) return;   // 位置不落盘，下次启动回到右下角
             HandleClick(e.Location);
+            SyncHover();             // 展开/收起/开卡之后，鼠标仍在原地，命中态要跟着换
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            ClearHover();
+        }
+
+        /// <summary>
+        /// 按光标位置算命中态：行 / 头部 / 脚注 / 详情卡链接。
+        /// 只在命中态变化时重画图层 —— 在同一行里移动不会反复重建。
+        /// 光标一律是手形：这块牌子里没有「不可点」的地方。
+        /// </summary>
+        void UpdateHover(Point p)
+        {
+            Rectangle b = HitBox();
+            Point q = new Point(p.X - b.X, p.Y - b.Y);
+            bool inside = q.X >= 0 && q.Y >= 0 && q.X < b.Width && q.Y < b.Height;
+
+            int row = -1;
+            bool link = false, head = false, foot = false;
+            if (inside && mode == Mode.Expanded)
+            {
+                if (detailIndex >= 0)
+                {
+                    link = DetailLinkRect().Contains(q);
+                }
+                else
+                {
+                    if (q.Y < Px(HeaderHeight)) head = true;
+                    else if (q.Y >= expPaintH - Px(FooterHeight)) foot = true;
+                    else if (state.Last != null && state.Last.Rows != null)
+                    {
+                        int idx = (q.Y - Px(HeaderHeight)) / Px(RowHeight);
+                        if (idx >= 0 && idx < state.Last.Rows.Count && idx < MaxRows) row = idx;
+                    }
+                }
+            }
+
+            Cursor wanted = inside ? Cursors.Hand : Cursors.Default;
+            if (Cursor != wanted) Cursor = wanted;
+
+            bool body = inside;
+            if (row == hoverRow && link == hoverLink && head == hoverHeader
+                && foot == hoverFooter && body == hoverBody) return;
+
+            hoverRow = row;
+            hoverLink = link;
+            hoverHeader = head;
+            hoverFooter = foot;
+            hoverBody = body;
+            RebuildLayers();
+            Render();
+        }
+
+        void SyncHover()
+        {
+            if (IsDisposed || !Visible) return;
+            UpdateHover(PointToClient(Cursor.Position));
+        }
+
+        void ClearHover()
+        {
+            if (!hoverLink && !hoverHeader && !hoverFooter && !hoverBody && hoverRow < 0) return;
+            hoverRow = -1;
+            hoverLink = hoverHeader = hoverFooter = hoverBody = false;
+            Cursor = Cursors.Default;
+            if (cg == null) return;
+            RebuildLayers();
+            Render();
+        }
+
+        /// <summary>
+        /// 右键菜单：先按当前屏幕的工作区夹一遍，再交给 WinForms 显示。
+        /// 贴着屏幕右下角时，不夹的话菜单会顶到边界上（实测右框线压在最后一列像素）。
+        /// 保持 owner 不变 —— 菜单要压在 TopMost 的浮窗之上。
+        /// </summary>
+        void ShowMenu(Point clientPoint)
+        {
+            Point screen = PointToScreen(clientPoint);
+            Size sz = menu.GetPreferredSize(Size.Empty);
+            Rectangle wa = Screen.FromPoint(screen).WorkingArea;
+            int m = Px(4);
+            int x = screen.X;
+            int y = screen.Y;
+            if (x + sz.Width + m > wa.Right) x = wa.Right - sz.Width - m;
+            if (y + sz.Height + m > wa.Bottom) y = wa.Bottom - sz.Height - m;
+            if (x < wa.Left + m) x = wa.Left + m;
+            if (y < wa.Top + m) y = wa.Top + m;
+            menu.Show(this, PointToClient(new Point(x, y)));
         }
 
         /// <summary>
@@ -955,8 +1085,8 @@ namespace IndexFloat
         /// </summary>
         void HandleClick(Point p)
         {
-            // 鼠标坐标是窗口坐标，内容坐标从外壳左上角起算
-            Rectangle b = BodyBox();
+            // 鼠标坐标是窗口坐标，内容坐标从命中区（暗态 40×40 / 其余外壳）左上角起算
+            Rectangle b = HitBox();
             Point q = new Point(p.X - b.X, p.Y - b.Y);
 
             // 详情卡开着时，点击先归它处理：点链接打开浏览器，点别处关掉
@@ -1009,21 +1139,31 @@ namespace IndexFloat
             FloatSnapshot snap = state.Last;
 
             Color dotColor;
-            bool hollow = false;
-            if (loading) { dotColor = state.FailStreak > 0 ? Amber : Blue; hollow = state.FailStreak == 0; }
-            else if (badge == "快照") dotColor = Gray;
-            else if (badge == "过期" || badge == "断开") dotColor = Amber;
-            else dotColor = Blue;
+            // 常态没有状态点：它编码的每个状态都已经有文字（正在获取 / 快照 / 过期 / 断开），
+            // 一个永远亮着的蓝点只在消耗「有颜色 = 有事」这个约定。
+            bool showDot = state.FailStreak > 0 || badge == "快照" || badge == "过期" || badge == "断开";
+            if (badge == "快照") dotColor = Gray;
+            else dotColor = Amber;
 
-            Rectangle dotRect = new Rectangle(left, cy - dot / 2, dot, dot);
-            using (SolidBrush b = new SolidBrush(dotColor))
-            using (Pen p = new Pen(dotColor, Math.Max(1f, Px(1f))))
+            // 悬停：暗/亮态整块都可点；展开态头部与脚注是收起按钮。
+            // 只在重绘时画，不加过渡 —— 高频交互不加动效。
+            if (paintMode == Mode.Expanded)
             {
-                if (hollow) g.DrawEllipse(p, dotRect);
-                else g.FillEllipse(b, dotRect);
+                if (hoverHeader && detailIndex < 0) Tint(g, 0, 0, boxW, headerH, 10);
+            }
+            else if (hoverBody)
+            {
+                Tint(g, 0, 0, boxW, boxH, 10);
             }
 
-            int textX = left + dot + Px(8);
+            if (showDot)
+            {
+                Rectangle dotRect = new Rectangle(left, cy - dot / 2, dot, dot);
+                using (SolidBrush b = new SolidBrush(dotColor))
+                    g.FillEllipse(b, dotRect);
+            }
+
+            int textX = left + (showDot ? dot + Px(8) : 0);
             int textRight = boxW - Px(12);
 
             // 未确认事件的条数：亮态右侧画 +N，其余都要给正文让位
@@ -1060,14 +1200,22 @@ namespace IndexFloat
 
                 if (extra > 0 && paintMode != Mode.Expanded)
                 {
+                    // 未读数不是警告：用中性小 chip，不再借用「数据过期」的琥珀。
                     string more = "+" + extra;
                     SizeF msz = g.MeasureString(more, fSmall);
-                    float mx = textRight - msz.Width;
-                    using (SolidBrush mb = new SolidBrush(Amber))
+                    int pw = (int)Math.Round((double)msz.Width) + Px(10);
+                    int ph = Px(16);
+                    Rectangle pill = new Rectangle(textRight - pw, cy - ph / 2, pw, ph);
+                    using (GraphicsPath rp = RoundRect(pill, Px(4)))
+                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
                     {
-                        g.DrawString(more, fSmall, mb, mx, cy - msz.Height / 2f);
+                        g.FillPath(bg, rp);
                     }
-                    textRight = (int)(mx - Px(8));
+                    using (SolidBrush tb = new SolidBrush(TextMain))
+                    {
+                        g.DrawString(more, fSmall, tb, pill.X + Px(5), cy - fSmall.Height / 2f);
+                    }
+                    textRight = pill.X - Px(6);
                 }
             }
 
@@ -1086,10 +1234,7 @@ namespace IndexFloat
             // 展开态：列表就在下面，头部只给状态总数
             if (paintMode == Mode.Expanded)
             {
-                using (SolidBrush b = new SolidBrush(TextMain))
-                {
-                    g.DrawString(Headline(snap), fName, b, textX, cy - fName.Height / 2f);
-                }
+                DrawHeadline(g, Headline(snap), textX, cy, TextDim);
                 return;
             }
 
@@ -1110,9 +1255,44 @@ namespace IndexFloat
             }
             else
             {
-                using (SolidBrush b = new SolidBrush(TextDim))
+                DrawHeadline(g, Headline(snap), textX, cy, TextDim);
+            }
+        }
+
+        /// <summary>
+        /// 悬停提亮：在图层上盖一层极淡的白。只在重绘时画，不做动画。
+        /// </summary>
+        void Tint(Graphics g, int x, int y, int w, int h, int alpha)
+        {
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255)))
+                g.FillRectangle(b, x, y, w, h);
+        }
+
+        /// <summary>
+        /// 头部的「数字 + 说明」分两档：数字粗一档、亮一档，说明细一档、暗一档。
+        /// 空间紧的地方用字重拿层级 —— 整行放大 1.5pt 会把 252px 的头部挤掉。
+        /// 只按数字/非数字切段，所以「1 跌 1 涨 · 2 长期」不需要单独写规则。
+        /// </summary>
+        void DrawHeadline(Graphics g, string text, int x, int cy, Color wordsColor)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            float y = cy - fName.Height / 2f;
+            float cx = x;
+            using (StringFormat sf = StringFormat.GenericTypographic)
+            using (SolidBrush strong = new SolidBrush(TextMain))
+            using (SolidBrush weak = new SolidBrush(wordsColor))
+            {
+                int i = 0;
+                while (i < text.Length)
                 {
-                    g.DrawString(Headline(snap), fName, b, textX, cy - fName.Height / 2f);
+                    bool digit = text[i] >= '0' && text[i] <= '9';
+                    int j = i + 1;
+                    while (j < text.Length && ((text[j] >= '0' && text[j] <= '9') == digit)) j++;
+                    string part = text.Substring(i, j - i);
+                    Font f = digit ? fHeadStrong : fName;
+                    g.DrawString(part, f, digit ? strong : weak, cx, y, sf);
+                    cx += g.MeasureString(part, f, int.MaxValue, sf).Width;
+                    i = j;
                 }
             }
         }
@@ -1132,7 +1312,7 @@ namespace IndexFloat
                 return;
             }
 
-            string val = Fmt.Dev(ev.Dev);
+            string val = Fmt.EventValue(ev.Dev);
             SizeF vsz = g.MeasureString(val, fMono);
             float valX = right - vsz.Width;
             float nameWidth = valX - Px(6) - x;
@@ -1210,20 +1390,19 @@ namespace IndexFloat
             int rowH = Px(RowHeight);
             for (int i = 0; i < snap.Rows.Count && i < MaxRows; i++)
             {
-                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH, boxW);
+                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH, boxW,
+                    i == hoverRow && detailIndex < 0);
             }
 
-            // 脚注：上边一条分隔线（展开态与列表的分界），
-            // 左边品牌（过期时换成「可能已过期」），右下角时间
+            // 脚注：与头部同高（38），上下对称；不再画分隔线，
+            // 分组交给留白，线条只是噪音。
             int footTop = boxH - Px(FooterHeight);
-            using (Pen sep = new Pen(Color.FromArgb(19, 255, 255, 255), 1f))
-            {
-                g.DrawLine(sep, 0, footTop, boxW, footTop);
-            }
+            if (hoverFooter && detailIndex < 0)
+                Tint(g, 0, footTop, boxW, Px(FooterHeight), 8);
 
             string left = state.Badge == null ? "指数偏离监控 by AI指挥家" : "数字可能已过期";
             Font f = fTiny;
-            float ty = boxH - Px(18);
+            float ty = footTop + (Px(FooterHeight) - f.Height) / 2f;
             using (SolidBrush b = new SolidBrush(TextDim))
             {
                 g.DrawString(left, f, b, Px(12), ty);
@@ -1236,16 +1415,20 @@ namespace IndexFloat
                     : Fmt.Hhmm(state.Last.FetchedAtUtc);
                 SizeF tsz = g.MeasureString(time, fMono);
                 float tx = boxW - Px(12) - tsz.Width;
+                float timeY = footTop + (Px(FooterHeight) - tsz.Height) / 2f;
                 using (SolidBrush b = new SolidBrush(TextDim))
                 {
-                    g.DrawString(time, fMono, b, tx, ty);
+                    g.DrawString(time, fMono, b, tx, timeY);
                 }
             }
         }
 
-        void PaintRow(Graphics g, IndexRow r, int y, int rowH, int boxW)
+        void PaintRow(Graphics g, IndexRow r, int y, int rowH, int boxW, bool hot)
         {
             int cy = y + rowH / 2;
+
+            // 悬停：整行提亮一层。指针平台的基本功 —— 可点的行要能看出可点。
+            if (hot) Tint(g, 0, y, boxW, rowH, 13);
 
             // 竖条只在触发时出现 —— 「有点偏」不画，否则每条都有色条，等于没有信号
             if (r.Actionable)
@@ -1296,9 +1479,18 @@ namespace IndexFloat
 
         Rectangle DetailCardRect()
         {
+            // 卡高跟着内容走：没有「本机记录」那条时矮 22，不留一个空洞
             int h = Px(DetailHeight);
+            if (!DetailHasDays()) h -= Px(DetailDaysHeight);
             int w = Px(BaseWidth);
             return new Rectangle(Px(8), expPaintH - h - Px(8), w - Px(16), h);
+        }
+
+        bool DetailHasDays()
+        {
+            if (detailIndex < 0 || state.Last == null || state.Last.Rows == null) return false;
+            if (detailIndex >= state.Last.Rows.Count) return false;
+            return state.DaysOf(state.Last.Rows[detailIndex].Id) > 0;
         }
 
         Rectangle DetailLinkRect()
@@ -1330,43 +1522,66 @@ namespace IndexFloat
             {
                 g.DrawString(r.Name, f, b, x, y);
             }
-            y += Px(28);
+            y += Px(30);
 
-            DrawKV(g, x, y, "偏离", Fmt.Dev(r.BindDev), r.BindDev < 0 ? Down : Up);
-            y += Px(21);
-            DrawKV(g, x, y, "口径", Fmt.DevLabel(r.Binding), TextMain);
-            y += Px(21);
+            // 一格一值：binding 那条就是「这条指数的判断口径」，所以 60/200 只各出现一次，
+            // binding 那条缀「按此判定」。原来的「偏离」「口径」两行都是它的重复。
+            DrawMetric(g, x, y, "60 日", Fmt.Dev(r.Dev60), CardValueColor(r, "dev60"), r.Binding == "dev60");
+            y += Px(22);
+            DrawMetric(g, x, y, "200 日", Fmt.Dev(r.Dev200), CardValueColor(r, "dev200"), r.Binding == "dev200");
+            y += Px(26);
+
             string st = r.Actionable
                 ? (r.TriggeredSide == "up" ? "涨到高位" : "跌到低位")
                 : "没到极端位置";
             DrawKV(g, x, y, "状态", st, r.Actionable ? (r.TriggeredSide == "up" ? Up : Down) : TextDim);
             y += Px(26);
 
-            DrawKV(g, x, y, "60 日", Fmt.Dev(r.Dev60), r.Dev60 < 0 ? Down : Up);
-            y += Px(20);
-            DrawKV(g, x, y, "200 日", Fmt.Dev(r.Dev200), r.Dev200 < 0 ? Down : Up);
-            y += Px(22);
-
             // 「本机记录」而不是「已持续」：本机开始记之前的时长不可知，不冒充
             int days = state.DaysOf(r.Id);
             if (days > 0)
             {
                 DrawKV(g, x, y, "本机记录", days + " 个交易日", TextDim);
-                y += Px(20);
-            }
-
-            Font fNote = fTiny;
-            using (SolidBrush b = new SolidBrush(TextDim))
-            {
-                string note = "这条按 " + Fmt.DevLabel(r.Binding) + " 算。";
-                g.DrawString(note, fNote, b, x, y);
             }
 
             Rectangle link = DetailLinkRect();
-            Font fLinkTxt = fLink;
-            using (SolidBrush b = new SolidBrush(Blue))
+            string linkText = "在浏览器打开详情";
+            int lx = link.X + Px(14);
+            int ly = link.Y + Px(6);
+            using (SolidBrush b = new SolidBrush(hoverLink ? LinkHot : Blue))
             {
-                g.DrawString("在浏览器打开详情", fLinkTxt, b, link.X + Px(14), link.Y + Px(6));
+                g.DrawString(linkText, fLink, b, lx, ly);
+            }
+            if (hoverLink)
+            {
+                SizeF ls = g.MeasureString(linkText, fLink);
+                using (Pen p = new Pen(LinkHot, 1f))
+                {
+                    g.DrawLine(p, lx, ly + fLink.Height - 1, lx + ls.Width, ly + fLink.Height - 1);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 详情卡里的数字颜色：只有**触发的那条**上色（与行列表同一条规矩）。
+        /// 原来的写法按正负一律上色，于是没触发的恒生指数也是绿的。
+        /// </summary>
+        Color CardValueColor(IndexRow r, string binding)
+        {
+            bool deciding = r.Binding == null ? binding == "dev200" : r.Binding == binding;
+            if (!deciding) return TextDim;
+            if (!r.Actionable) return TextMain;
+            return r.BindDev < 0 ? Down : Up;
+        }
+
+        void DrawMetric(Graphics g, int x, int y, string key, string val, Color valColor, bool deciding)
+        {
+            DrawKV(g, x, y, key, val, valColor);
+            if (!deciding) return;
+            SizeF vw = g.MeasureString(val, fName);
+            using (SolidBrush b = new SolidBrush(TextDim))
+            {
+                g.DrawString("按此判定", fTiny, b, x + Px(84) + vw.Width + Px(8), y + Px(2));
             }
         }
 
@@ -1467,7 +1682,9 @@ namespace IndexFloat
         {
             GraphicsPath path = new GraphicsPath();
             float d = radius * 2f;
-            if (d <= 0f || r.Width <= d * 1.5f || r.Height <= d * 1.5f)
+            // 短边等于直径是合法的（12px 高的小舌 + 6px 圆角 = 圆头）；
+            // 只有短边小于直径才退成直角。
+            if (d <= 0f || r.Width < d || r.Height < d)
             {
                 path.AddRectangle(r);
                 return path;
@@ -1493,11 +1710,10 @@ namespace IndexFloat
         {
             if (disposing)
             {
-                Font[] fonts = new Font[] { fName, fMono, fSmall, fTiny, fTitle, fLink };
+                Font[] fonts = new Font[] { fName, fMono, fSmall, fTiny, fHeadStrong, fTitle, fLink };
                 foreach (Font f in fonts) if (f != null) f.Dispose();
                 if (fsTimer != null) fsTimer.Dispose();
                 if (menu != null) menu.Dispose();
-                if (markBmp != null) markBmp.Dispose();
                 if (layerLit != null) layerLit.Dispose();
                 if (layerExp != null) layerExp.Dispose();
                 if (animTimer != null) animTimer.Dispose();
@@ -1519,6 +1735,82 @@ namespace IndexFloat
                     DateTime.Now.ToString("HH:mm:ss.fff ") + msg + Environment.NewLine);
             }
             catch (Exception) { }
+        }
+    }
+
+    /// <summary>
+    /// 右键菜单的暗色渲染器：同底色 / 同字色 / 同描边，勾选用强调蓝。
+    /// 没有它的时候，深色牌子一右键弹出一块系统浅灰 ——
+    /// 那是典型的「一半自绘、一半拼的」，比不精致更伤。
+    /// </summary>
+    class DarkMenuRenderer : ToolStripRenderer
+    {
+        public static readonly Color Back = Color.FromArgb(0x14, 0x17, 0x1B);
+        static readonly Color Text = Color.FromArgb(0xE6, 0xE2, 0xDA);
+        static readonly Color Dim = Color.FromArgb(0x6E, 0x6A, 0x62);
+        static readonly Color Hot = Color.FromArgb(0x27, 0x2B, 0x31);
+        static readonly Color Line = Color.FromArgb(0x2A, 0x2E, 0x33);
+        static readonly Color Accent = Color.FromArgb(0x4A, 0x90, 0xD9);
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            e.Graphics.Clear(Back);
+        }
+
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
+        {
+            // 默认会画一条渐变图片栏；这里没有图标，铺平就行
+            using (SolidBrush b = new SolidBrush(Back))
+                e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            Rectangle r = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+            using (Pen p = new Pen(Color.FromArgb(40, 255, 255, 255), 1f))
+                e.Graphics.DrawRectangle(p, r);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled) return;
+            Rectangle r = new Rectangle(0, 0, e.Item.Width - 1, e.Item.Height - 1);
+            using (SolidBrush b = new SolidBrush(Hot))
+                e.Graphics.FillRectangle(b, r);
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? Text : Dim;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (Pen p = new Pen(Line, 1f))
+                e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
+        }
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            // 勾选用强调色：这里「蓝 = 可操作的状态」
+            Graphics g = e.Graphics;
+            float s = Math.Max(1f, g.DpiX / 96f);
+            Rectangle r = e.ImageRectangle;
+            float x = r.X + r.Width * 0.22f;
+            float y = r.Y + r.Height * 0.50f;
+            using (Pen p = new Pen(Accent, 1.6f * s))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                p.LineJoin = LineJoin.Round;
+                g.DrawLines(p, new PointF[] {
+                    new PointF(x, y),
+                    new PointF(x + 3.2f * s, y + 3.4f * s),
+                    new PointF(x + 9.5f * s, y - 4.2f * s)
+                });
+            }
         }
     }
 }

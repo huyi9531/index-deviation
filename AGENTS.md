@@ -49,7 +49,7 @@ notify/                 ★ 独立的触发通知 worker（不属于站点构建
                         与 notify-audit.mjs（只读排查：cron 记录/实际调用点/KV）
 windows/float/          ★ Windows 桌面常驻浮窗（C# 5 + WinForms，csc 直接编译，见下节）
 docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n2.html / float-ticker.html /
-                        float-motion.html＝过渡动效原型，弹簧参数与曲线以它为准）
+                        float-motion.html＝过渡动效原型 / float-handle.html＝暗态把手原型）
 ```
 
 分层规则：`series.ts`/`stats.ts`/`queries.ts` 必须保持同构（无 fetch/缓存）；
@@ -76,7 +76,7 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 | `node .smoke/notify-audit.mjs [--days=4]` | 通知排查（**只读**）：cron 记录 + 实际调用点 + KV 状态，异常时退出码 1 |
 | `wrangler deploy -c notify/wrangler.jsonc` | 部署通知 worker（独立于站点，见架构第 15 条） |
 | `cd windows/float && build.cmd` | 编译浮窗 exe（**先 taskkill 掉运行中的实例**，见浮窗一节） |
-| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，56 条断言，退出码 0 = 全过） |
+| `IndexFloat.exe --selftest` | 浮窗纯逻辑自检（离线，64 条断言，退出码 0 = 全过） |
 
 沙箱环境注意：本机 AI 会话里 `npm run` 系列可能触发 wsl.exe 被沙箱拦截报
 `npm_path` 相关错误——绕开方式是 node 直调：
@@ -592,7 +592,7 @@ loader JSON——第三块是未排序原始数据属正常）；按文档顺序
 
 ## Windows 桌面浮窗（windows/float）
 
-屏幕角落的常驻小牌子：**平时就是一枚 40×40 的 logo 方块，有指数刚变了才亮一条，点一下就确认。**
+屏幕右下角的常驻小舌：**平时只有一条 40×12 的边缘把手，有指数刚变了才亮一条，点一下就确认。**
 **只读 `/api/all`，不做任何判定。** 规格 `docs/proto/float-spec.md`（v2），
 视觉定稿 `docs/proto/float-n2.html`。
 
@@ -610,7 +610,7 @@ windows/float/
   ApiClient.cs   WebClient + 30s 硬超时 + 解析 → FloatSnapshot
   Json.cs        迷你 JSON 解析器（不引 System.Web.Extensions，否则 exe 涨到 200 KB+）
   Models.cs      IndexRow / FloatSnapshot + Fmt（偏离度格式化、北京时区、口径标签）
-  SelfTest.cs    --selftest 的 56 条纯逻辑断言
+  SelfTest.cs    --selftest 的 64 条纯逻辑断言
   Motion.cs      纯逻辑：弹簧积分、生长进度、圆角命中（动画与点击穿透共用）
   AutoStart.cs   HKCU Run 键读写
   stub.mjs       本地 /api/all 桩，按场景返回（验三态/事件，不用等真实触发）
@@ -631,16 +631,17 @@ windows/float/
 
 ### 三态与确认（v2）
 
-**暗（40×40，1:1）/ 亮（252×40）/ 展开（252×323），启动即贴工作区右下角（不留边距、位置不落盘）。**
-暗态**整块就是 logo 本身**（温度计），铺满窗口、不画底板也不画描边，圆角靠 `Region` 裁；
-屏幕上没有可读的字，有未确认事件、数据不可信、或开了常亮模式才亮。
+**暗（40×12 小舌，命中 40×40）/ 亮（252×40）/ 展开（252×336），启动即贴工作区右下角（不留边距、位置不落盘）。**
+暗态**没有 logo**：一条 40×12 的小舌 + 向上 chevron，贴着屏幕底边、右下直角；
+可见的只有它，命中区是它上方的 40×40。屏幕上没有可读的字；有未确认事件、
+数据不可信、或开了常亮模式才亮。
 
-⚠️ logo 走**嵌入资源**（`build.cmd` 的 `/resource:Logo.png`），不是从 exe 的 ico 抠帧：
-ico 里 256 那一帧是 PNG 压缩存储，.NET Framework 的 `Icon` 读得了却画不出来
-（`DrawIcon` 报「参数 picture 必须是可用作 Icon 的图片」，实测踩过）。
-`make-logo.py` 是唯一的图源：`IndexFloat.ico`（带圆角底，给资源管理器/任务栏）与
-`Logo.png`（**不带**圆角，浮窗 Region 自己裁「三圆角 + 右下直角」；底图圆角比 Region 小
-的话角上会漏出桌面）。换 logo = 改 `make-logo.py` 的几何常量 → 重跑 → 重新 build。
+⚠️ **逐像素 alpha 为 0 的地方，系统不派鼠标消息**：`UpdateLayeredWindow` 的命中测试看 alpha。
+小舌上方那 28px 是透明的，鼠标根本到不了；`Render` 先用 alpha=1 的近乎透明填充把
+40×40 命中区「点亮」给系统看（肉眼不可见）。这是暗态把手能“看得见的只有 12，可点是 40”的前提。
+
+`make-logo.py` 只生成 `IndexFloat.ico`（带圆角底，给资源管理器/任务栏）；
+浮窗不再用 `Logo.png`（已删）。换图标 = 改 `make-logo.py` 的几何常量 → 重跑 → 重新 build。
 
 事件 = **触发集合的变化**（相对「上次观测」，不是相对「上次确认」），
 一次显示一条（`|bindingDev|` 最大的那个），其余用 `+N`。
@@ -668,17 +669,39 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
 
 ### 过渡动效与逐像素透明（v3）
 
-三态之间不再瞬切：**窗口尺寸固定**（252×323 + 22px 阴影留白），浮窗是画在
+三态之间不再瞬切：**窗口尺寸固定**（252×336 + 22px 阴影留白），浮窗是画在
 `UpdateLayeredWindow` 位图里的一个圆角矩形外壳，按弹簧长大/缩回；内容按**最终尺寸**
-画进两张图层（亮 252×40 / 展开 252×323），贴住正在生长的左/上边缘，只被外壳裁出来。
+画进两张图层（亮 252×40 / 展开 252×336），贴住正在生长的左/上边缘，只被外壳裁出来。
 
 - 弹簧：`Motion.Lively()` = ζ 0.78 / 响应周期 0.28s，实测过冲 1.3%、稳定约 330ms
 - 帧循环：`System.Threading.Timer`（5ms）+ `timeBeginPeriod(1)`，按**墙钟**积分；
   静止时 `Change(Infinite)`，零重绘
 - 交叉淡入：暗→亮 亮层从第一帧就是实的（贴边滑出）；亮→展开 两段错开（0~28% / 12~50%）
+- **`aDark` 只在 `fromMode == Dark` 时非零**：亮→展开、展开→亮都不该出现把手。
+  曾经无条件从 1 开始淡出，结果是「向上弹出时中间过程冒出一枚 logo」（用户实测抓到）
 - 减少动画：`SPI_GETCLIENTAREAANIMATION` 关掉时直接瞬切（前庭敏感人群的伤害是真实的）
 - 命中：`WndProc` 对 `WM_NCHITTEST` 返回 `HTTRANSPARENT`，否则包围盒在桌面右下角
   留一块看不见却吃点击的死区
+
+### 指针、颜色与版式（v3.3）
+
+- **暗态是入口，不是仪表也不是应用图标**：40×12 小舌 + 向上 chevron，没有 logo、不画阴影；
+  圆角 6（12 高 = 圆头；`BuildPath` 短边等于直径也走弧线，别再退成直角）。
+  命中区是 40×40；hover 小舌提亮 + chevron 变亮 + 手形。原型 `docs/proto/float-handle.html`。
+  品牌留在 exe 图标（温度计）和展开后的面板里。
+
+- **常态没有状态点**：只有快照（灰）/ 过期 / 断开（琥珀）才画；它编码的每个状态都
+  已经有文字。**蓝只表示「可操作」**（详情卡链接、菜单勾选），不再兼作状态色；
+  `+N` 用中性小 chip，不借琥珀。详情卡里只有 binding 那条、且确实触发时才上色。
+- **hover**：行 / 头部 / 脚注 / 链接提亮 4~6% + 手形光标，离开恢复；只在命中态变化时
+  重画一次，不加过渡。鼠标从体内移到透明区时 `WM_MOUSELEAVE` 不会来（包围盒没变），
+  所以在 `WM_NCHITTEST` 的 `HTTRANSPARENT` 分支里清悬停。
+- **亮态写方向词 + 绝对值**：`沪深300 低 11.20%`。裸 `-11.20%` 没有列头，会被读成
+  「跌了 11.20%」；`低 -11.20%` 是双重否定。
+- **展开 252×336**：头/脚同为 38，上下对称；脚注不再画分隔线（分组交给留白）。
+  头部「数字粗一档、说明暗一档」，用字重拿层级，不放大字号。
+- **右键菜单与面板同材质**：自绘暗色 Renderer（同底色 / 8px 圆角 / 同字色 / 蓝色勾选），
+  位置先按 `WorkingArea` 夹一遍 —— 贴右边时默认会顶到屏幕最后一列像素。
 
 ### 踩过的坑（都实测过）
 
@@ -710,7 +733,7 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
     否则 Win11 会再给右下角磨一次圆。`Region` 算错的后果是**整个窗口不可见且不报错**，
     所以设之前先验路径尺寸（Bounds 必须覆盖窗口 90% 以上）
 13. **`Region` 裁圆角是二值掩码，一定有台阶**：实测角点 alpha 只有 `0 → 255` 一跳，
-    同一条路径直接填充则有 `40 → 96 → 183 → 247` 的渐变。40px 的 logo 上肉眼可见，
+    同一条路径直接填充则有 `40 → 96 → 183 → 247` 的渐变。40px 的块上肉眼可见，
     所以 v3 换成了逐像素 alpha（`WS_EX_LAYERED` + `UpdateLayeredWindow`）
 14. **`new Bitmap` 默认 96 DPI**：`Graphics.FromImage` 用它把 pt 折成 px，125% 屏上
     9pt 会算成 12px（该 15px），又小又糊；必须 `bmp.SetResolution(96*scale, 96*scale)`，
@@ -720,6 +743,10 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
 16. **`HTTRANSPARENT` 是跨进程有效的，但 `PostMessage` 绕过了命中测试**：自动化验证
     点击穿透要用 `WindowFromPoint`（它会走 `WM_NCHITTEST`），别用投递点击去试
     —— 投递的消息与真实鼠标输入不是同一条路径，测出来的结论是假的
+17. **逐像素 alpha 为 0 的地方，系统不派鼠标消息**：`UpdateLayeredWindow` 的命中测试看 alpha。
+    暗态可见的只有 40×12 小舌，命中区 40×40；小舌上方 28px 全透明，鼠标根本到不了。
+    `Render` 先用 alpha=1 的近乎透明填充把 40×40 命中区「点亮」给系统看，肉眼不可见。
+    不填的话，`WM_NCHITTEST` 写得再对也收不到消息 —— 现象是「点小舌上方没反应，光标也不变手形」。
 
 ### 修改与验证流程
 
@@ -727,7 +754,7 @@ API、排序键全是 dev，另立一套会让阈值对不上、且显示值与�
 cd windows/float
 taskkill /IM IndexFloat.exe /F        :: 必须先退出，否则写不进 exe
 build.cmd                             :: 出 IndexFloat.exe
-IndexFloat.exe --selftest             :: 56 条断言，退出码 0 = 全过（离线、不联网）
+IndexFloat.exe --selftest             :: 64 条断言，退出码 0 = 全过（离线、不联网）
 IndexFloat.exe --base=http://localhost:4173   :: 连本地 preview 验证尚未部署的字段
 ```
 
@@ -743,6 +770,9 @@ powershell -File click.ps1 -X <屏幕X> -Y <屏幕Y>
 
 - `--selftest` 是**唯一能离线自动验证**的部分（JSON 解析、偏离度格式化、时区、载荷形状、
   事件差集/确认/老化）
+- ⚠️ **`--base` 不隔离 `state.json`**：测试实例和日常实例共用 `%APPDATA%\index-deviation-float\state.json`，
+  切场景会改写 `acked` / `ages`。跑之前先备份、跑完还原。设 `APPDATA` 环境变量也没用
+  （`Environment.GetFolderPath` 不认它，2026-12-04 实测踩过）。
 - UI 只能靠截图目视：编译 → 运行 → 截图 → 看图。`shot-*.png` 与 exe 都在 `.gitignore`
 - 实际用的那份是**部署副本** `D:\software\IndexFloat.exe`（重新编译后手动复制覆盖），
   仓库里的 exe 只是构建产物、不进 git

@@ -38,7 +38,6 @@ import { fmtLevel } from '~/lib/indices/view'
 const INK = '#17181a'
 const STEEL = '#1f5096'
 const AMBER = '#a35a1c'
-const WATER = '#b8b3a8'
 
 /** 证据级别的中文短词。只在「证据：…」这一行用，长说法在 EVIDENCE_LABEL 里。
  *  之前直接渲染 `fragile` / `eraOnly`，把内部枚举漏到了界面上。 */
@@ -258,12 +257,14 @@ function DetailPage() {
                   极端区间
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="inline-block h-[2px] w-4 bg-[repeating-linear-gradient(90deg,#8a8f96_0_3px,transparent_3px_6px)]" />
-                  行动水位（下 {action.dev200 === null ? '—' : fmtLevel(action.dev200)} /{' '}
-                  {action.dev60 === null ? '—' : fmtLevel(action.dev60)}
-                  {action.up200 === null && action.up60 === null
-                    ? ''
-                    : ` · 上 ${action.up200 === null ? '—' : fmtLevel(action.up200)} / ${action.up60 === null ? '—' : fmtLevel(action.up60)}`}）
+                  <span className="inline-block h-[2px] w-4 bg-[repeating-linear-gradient(90deg,#17181a_0_3px,transparent_3px_6px)]" />
+                  200 日水位 {action.dev200 === null ? '—' : `${fmtLevel(action.dev200)}%`}
+                  {action.up200 === null ? '' : ` / +${fmtLevel(action.up200)}%`}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-[2px] w-4 bg-[repeating-linear-gradient(90deg,#1f5096_0_3px,transparent_3px_6px)]" />
+                  60 日水位 {action.dev60 === null ? '—' : `${fmtLevel(action.dev60)}%`}
+                  {action.up60 === null ? '' : ` / +${fmtLevel(action.up60)}%`}
                 </span>
               </span>
             }
@@ -293,16 +294,16 @@ function DetailPage() {
               { value: 0, color: '#c9ccc5' },
               ...(action.dev60 === null
                 ? []
-                : [{ value: action.dev60, color: WATER, dash: '5 4' }]),
+                : [{ value: action.dev60, color: STEEL, dash: '5 4' }]),
               ...(action.dev200 === null
                 ? []
-                : [{ value: action.dev200, color: WATER, dash: '5 4' }]),
+                : [{ value: action.dev200, color: INK, dash: '5 4' }]),
               ...(action.up60 === null
                 ? []
-                : [{ value: action.up60, color: WATER, dash: '2 4' }]),
+                : [{ value: action.up60, color: STEEL, dash: '2 4' }]),
               ...(action.up200 === null
                 ? []
-                : [{ value: action.up200, color: WATER, dash: '2 4' }]),
+                : [{ value: action.up200, color: INK, dash: '2 4' }]),
             ]}
             markers={[
               {

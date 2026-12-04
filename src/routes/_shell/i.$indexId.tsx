@@ -31,7 +31,7 @@ import {
   rangeParam,
 } from '~/lib/indices/search'
 import { getDashboard } from '~/lib/indices/service'
-import { bindingLevel, triggeredLevel } from '~/lib/indices/stats'
+import { actionBinding, triggeredLevel } from '~/lib/indices/stats'
 import { RANGES, type EraId, type RangeId } from '~/lib/indices/types'
 import { fmtLevel } from '~/lib/indices/view'
 
@@ -85,7 +85,9 @@ function DetailPage() {
 
   const action = d.actionLevel
   const status = d.status
-  const bind = bindingLevel(status.toThreshold60, status.toThreshold200)
+  // 「离哪条水位最近」全站一条规则（stats.ts 的 actionBinding）——网页与浮窗曾经各算一套，
+  // 标普500 在网页上是「距 60 日 -7%」、在浮窗上是「200 日均价（上涨侧 +16%）」。
+  const bind = actionBinding(status.dev60, status.dev200, action)
   const hit = triggeredLevel(status.dev60, status.dev200, action)
   const bindSide = bind?.side ?? null
   // 未触发时证据级别取「离得最近的那条水位」—— 那是页面正在说的那条；
@@ -107,7 +109,9 @@ function DetailPage() {
   const hitLabels = [...new Set(hitKeys.map((k) => (k === 'dev60' || k === 'up60' ? '60 日' : '200 日')))]
 
   const side = hit ?? bind?.side ?? null
-  const level = side === null ? null : action[side]
+  // 阈值取 binding 那条**水位自己**的值：`action[side]` 只给下跌侧，
+  // 上涨侧绑定（标普500 的 up200 = +16%）会被写成「-10%（上涨侧）」。
+  const level = hit !== null ? action[hit] : (bind?.level ?? null)
   const sideLabel = side === 'dev60' || side === 'up60' ? '60' : '200'
   /**
    * 「看证据」该打开哪个口径：跟页面正在说的那条水位同周期。
@@ -119,7 +123,6 @@ function DetailPage() {
    */
   const evidenceMa: 'dev60' | 'dev200' =
     side === 'dev60' || side === 'up60' ? 'dev60' : 'dev200'
-  const move = bind?.move ?? null
   const hasAnyLevel = Object.values(action).some((v) => v !== null)
   const noLevel = !hasAnyLevel
   const world60 = d.baseline.find((b) => b.days === 60)?.winRate ?? Number.NaN
@@ -217,7 +220,7 @@ function DetailPage() {
               ? '没有标定出可用的行动水位'
               : bind === null
                 ? '未进入水位 · 只有上涨侧水位'
-                : `未进入水位 · 距 ${sideLabel} 日 ${level === null ? '—' : `${fmtLevel(level)}%`} 还需跌 ${Math.abs(move ?? 0).toFixed(1)}%`}
+                : `未进入水位 · 距 ${sideLabel} 日 ${level === null ? '—' : `${bind?.dir === 'up' ? '+' : ''}${fmtLevel(level)}%`}${bind?.dir === 'up' ? '（上涨侧）' : ''}`}
         </h2>
         {gradeText ? <span className="text-small text-muted">证据：{gradeText}</span> : null}
         <span className="text-micro text-muted sm:ml-auto">
@@ -335,14 +338,18 @@ function DetailPage() {
           sub={`该时期分位 ${(status.pct200 * 100).toFixed(1)}% · ${levelText('dev200')}`}
         />
         <Metric
-          label={!upSide && level !== null ? `到 ${fmtLevel(level)}% 水位` : '行动水位'}
+          label={
+            level === null
+              ? '行动水位'
+              : `到 ${bind?.dir === 'up' ? '+' : ''}${fmtLevel(level)}% 水位`
+          }
           value={
             noLevel
               ? '无水位'
               : status.waterTriggered
                 ? `已进入${upSide ? '（偏高）' : ''}`
                 : bind !== null
-                  ? `还需跌 ${Math.abs(move ?? 0).toFixed(1)}%`
+                  ? `还需${bind.dir === 'up' ? '涨' : '跌'} ${Math.abs(bind.move).toFixed(1)}%`
                   : '未触发'
           }
           accent={status.waterTriggered}

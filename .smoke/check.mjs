@@ -36,12 +36,12 @@ const checks = [
     [
       '对数偏离度',
       '极端区间',
-      // 2026-09（R0）：未触发时改显示**更近**的那条水位，与总览排序同源。
-      // 标普的 dev60(-7%) 比 dev200(-10%) 近，所以这里从「到 -10% 水位」
-      // 变为「到 -7% 水位」。要改这条判定请改 stats.ts 的 bindingLevel()，
-      // 两个页面共用同一个函数，别在这里写第三套。
-      '到 -7% 水位',
-      '还需跌',
+      // 不写死「到 -7% 水位 / 还需跌」：binding 现在按 stats.ts 的 actionBinding()
+      // 在四条水位里取最近的那条，涨跌两侧都可能（标普500 曾因上涨侧 +16% 更近
+      // 而改成「到 +16% 水位 / 还需涨」）。方向正确性由下面「水位格不自相矛盾」
+      // 与「证据入口口径」两条交叉断言守，路由断言只守结构。
+      '% 水位',
+      '还需',
       '1970 年后',
       '2000 年后',
       // 详情页头部也要有外部走势入口（新标签）
@@ -358,6 +358,7 @@ for (const path of apiPaths) {
       const head = chunk.slice(0, 800)
       return {
         name: /data-near-name="([^"]*)"/.exec(head)?.[1] ?? '',
+        dir: /data-near-dir="([^"]*)"/.exec(head)?.[1] ?? '',
         gap: Number(/data-near-gap="([^"]*)"/.exec(head)?.[1]),
       }
     })
@@ -367,12 +368,13 @@ for (const path of apiPaths) {
     problems.push(`最近列表未按距离升序：${near.map((r) => `${r.name}=${r.gap}`).join(' ')}`)
   }
 
-  // 距离用**价格口径**：从阈值的偏离度反解出「还需跌多少 %」，
-  // 与详情页的「还需跌 x.x%」同一个定义（exp(Δdev) − 1）。
+  // 距离用**价格口径**：从阈值的偏离度反解出「还需涨跌多少 %」，
+  // 与详情页同一个定义（exp(Δdev) − 1）。四条水位（下跌侧 + 上涨侧）一起比 ——
+  // 这是 `actionBinding()` 的规则，页面与浮窗共用同一份。
   // 不是抄页面里的数：期望值只依赖 /api/all 的 flags。
   const gapOf = (s) => {
     const gaps = (s.flags ?? [])
-      .filter((f) => (f.key === 'dev60' || f.key === 'dev200') && f.threshold !== null)
+      .filter((f) => f.threshold !== null && f.threshold !== undefined)
       .map((f) => Math.abs((Math.exp((f.threshold - f.value) / 100) - 1) * 100))
     return gaps.length ? Math.min(...gaps) : Number.POSITIVE_INFINITY
   }
@@ -388,11 +390,26 @@ for (const path of apiPaths) {
   }
   // 数字也要对：页面显示的价格距离必须等于由 flags 反解出的值（容差 0.06，
   // 因为页面按 toFixed(1) 渲染、API 的偏离度保留两位）。
+  const nearFlagOf = (s) => {
+    const cands = (s.flags ?? []).filter((f) => f.threshold !== null && f.threshold !== undefined)
+    return cands.reduce(
+      (best, f) => {
+        const gap = Math.abs((Math.exp((f.threshold - f.value) / 100) - 1) * 100)
+        return gap < best.gap ? { gap, key: f.key } : best
+      },
+      { gap: Number.POSITIVE_INFINITY, key: '' },
+    )
+  }
   for (const row of near) {
-    const want = expected.find((e) => e.name === row.name)
-    if (!want) continue
+    const s = allJson.indices.find((x) => x.name === row.name)
+    if (!s) continue
+    const want = nearFlagOf(s)
     if (!Number.isFinite(row.gap) || Math.abs(row.gap - want.gap) > 0.06) {
-      problems.push(`${row.name} 显示还需跌 ${row.gap}%，按 flags 应为 ${want.gap.toFixed(2)}%`)
+      problems.push(`${row.name} 显示还需涨跌 ${row.gap}%，按 flags 应为 ${want.gap.toFixed(2)}%`)
+    }
+    const wantDir = String(want.key).startsWith('up') ? 'up' : 'down'
+    if (row.dir !== wantDir) {
+      problems.push(`${row.name} 的方向标成 ${row.dir}，按最近的 ${want.key} 应为 ${wantDir}`)
     }
   }
 

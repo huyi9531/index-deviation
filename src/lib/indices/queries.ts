@@ -326,8 +326,6 @@ export function buildOverviewRow(
     date: status.date,
     dev60: round2(status.dev60),
     dev200: round2(status.dev200),
-    to60: status.toThreshold60 === null ? null : round2(status.toThreshold60),
-    to200: status.toThreshold200 === null ? null : round2(status.toThreshold200),
     waterTriggered: status.waterTriggered,
     triggeredSide: status.triggeredSide,
     // 证据级别按**实际触发的那条**水位取（可能在上半侧），不按 binding

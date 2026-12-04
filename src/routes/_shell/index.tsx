@@ -105,7 +105,7 @@ function TodayPage() {
             <div className="mt-[22px]">
               <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-muted">
                 <span>还没进入，但最近</span>
-                <span className="ml-auto normal-case tracking-normal">还需跌</span>
+                <span className="ml-auto normal-case tracking-normal">到最近一条水位</span>
               </div>
               <div className="mt-0.5">
                 {near.slice(0, 3).map((row) => (
@@ -132,7 +132,9 @@ function TodayPage() {
                 >
                   {row.name}
                   {n ? (
-                    <span className="ml-2 text-micro text-muted">还需跌</span>
+                    <span className="ml-2 text-micro text-muted">
+                      {n.dir === 'up' ? '还需涨' : '还需跌'}
+                    </span>
                   ) : null}
                   {n ? <span className="num ml-1 text-muted">{n.gapPct.toFixed(1)}%</span> : null}
                 </Link>
@@ -232,17 +234,23 @@ function NearRow({ row }: { row: OverviewRow }) {
       params={{ indexId: row.id }}
       data-near-row=""
       data-near-name={row.name}
+      data-near-dir={n.dir}
       data-near-gap={n.gapPct.toFixed(2)}
-      className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line px-0.5 py-2 text-ink-2 hover:bg-wash sm:grid-cols-[1fr_190px_84px_14px] sm:py-[9px]"
+      className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line px-0.5 py-2 text-ink-2 hover:bg-wash sm:grid-cols-[1fr_190px_104px_14px] sm:py-[9px]"
     >
       <span className="text-body">{row.name}</span>
       <span className="text-micro text-muted sm:text-small">
-        距 {sideLabel} 日水位 <span className="num">{fmtLevel(n.level)}%</span>
+        距 {sideLabel} 日{n.dir === 'up' ? '上涨侧' : ''}水位{' '}
+        <span className="num">
+          {n.dir === 'up' ? '+' : ''}
+          {fmtLevel(n.level)}%
+        </span>
         {row.source !== 'live' ? (
           <span className="ml-1.5 text-micro font-medium text-amber">{sourceTag(row)}</span>
         ) : null}
       </span>
-      <span className="col-start-2 row-start-1 text-right sm:col-start-3">
+      <span className="col-start-2 row-start-1 whitespace-nowrap text-right sm:col-start-3">
+        <span className="text-micro text-muted">{n.dir === 'up' ? '还需涨' : '还需跌'}</span>{' '}
         <span className="num text-small text-ink">{n.gapPct.toFixed(1)}%</span>
       </span>
       <span aria-hidden="true" className="hidden text-right text-title text-muted sm:block">

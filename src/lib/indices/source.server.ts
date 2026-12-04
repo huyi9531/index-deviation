@@ -546,7 +546,7 @@ export async function cachedJson<T>(
   // v6: 兜底链加 KV 层，DataMeta.source 多出 'cached' 状态
   // v5: payload 结构变更（SignalLevel 去 actionable、改拎 waterTriggered）
   // v4: 同行位置改展示超额（excess20）而非裸胜率
-  const url = `https://deviation-monitor.internal/payload/v16/${key}`
+  const url = `https://deviation-monitor.internal/payload/v17/${key}`
   if (cache) {
     try {
       const hit = await cache.match(url)

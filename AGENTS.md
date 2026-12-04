@@ -194,8 +194,8 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
 
    | 位置 | 缓存的东西 | 什么时候递增 |
    | --- | --- | --- |
-   | `service.ts` 的 `CACHE_VERSION`（现值 20） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
-   | `source.server.ts` 的 `payload/vN`（现值 v16） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
+   | `service.ts` 的 `CACHE_VERSION`（现值 21） | 进程内 `bundles`（序列 + meta） | 改统计口径 / 载荷结构 |
+   | `source.server.ts` 的 `payload/vN`（现值 v17） | Cache API 里的计算结果 | 同上；只改 action 水位这类「结构没变但值变了」也要 |
    | `source.server.ts` 的 `daily-vN`（现值 v3） | Cache API 里的**原始 CSV 数据** | **只有 DailyData 结构或数据口径变了才动** |
 
    漏掉前两个，TTL 20 分钟内旧 payload 会一直被命中，表现为「修复没生效」。
@@ -241,8 +241,9 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
    正的（+3.4 ~ +10.7pp，涨了还涨的动量）—— 这不是漏标，是数据。
 
    `waterTriggered()` 与 `currentStatus()` 都是双向的；`currentStatus` 另有
-   `triggeredSide: 'down' | 'up' | null`，详情页据此决定写「已进入」还是「还需跌」。
-   **`bindingLevel()` 仍只认下跌侧**，浮窗用的双向版本是 `actionBinding()`。
+   `triggeredSide: 'down' | 'up' | null`，详情页据此决定写「已进入」还是「还需跌/涨」。
+   「哪条水位最近」由 `actionBinding()` 统一回答（双向；2026-12 起网页也用它，
+   旧的 `bindingLevel()` 已删除，见架构第 12 条）。
 
    ⚠️ **「值得关注」这个措辞只在 robust / eraOnly 出现**（见 `registry.ts` 的
    `TRIGGER_LABEL`）。fragile 的格子照旧参与触发（判定逻辑不变），但标签写
@@ -276,9 +277,10 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
    fragile 随后）、再按**偏离深度**（`view.ts` 的 `hitDepth()`：下跌侧更负在前、
    上涨侧更正在前）。旧实现直接用 `dev200` 升序，上涨触发会被永久挤到同级末尾——
    `dev200` 是正数并不是“更不深”，符号方向恰好相反；
-   ② 未触发的按 `view.ts` 的 `nearestWater()` 升序 —— 取 `min(|to60|, |to200|)`
-   （两个都是「还需跌%」），两条水位都没标定才是 Infinity 垫底。
-   页面上显示的距离是**价格口径**的 `gapPct`（「还需跌 4.5%」），与详情页逐字一致；
+   ② 未触发的按 `view.ts` 的 `nearestWater()` 升序 —— 它直接调 `stats.ts` 的
+   `actionBinding()`：**四条水位（下跌侧 + 上涨侧）一起比**，取 `|dev − level|` 最小的那条。
+   两条水位都没标定才是 Infinity 垫底；`dir` 决定文案写「还需跌」还是「还需涨」。
+   页面上显示的距离是**价格口径**的 `gapPct`，与详情页逐字一致；
    `pp` 只用于超额/胜率差，不再表示偏离度差。
    左栏与收件箱共用 `inboxRows()`，排序键**不看** `signal.tone` 的分位口径。
    历史坑：旧总览只认 `to200`，于是跌破 dev60 水位的指数会被按 dev200 的距离排到第 8 位；
@@ -404,14 +406,24 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
     （`evidenceMa`）；`check.mjs` 的「证据入口口径」把「头部说距 N 日」与
     「链接 ma=devN」钉在一起。
 
+    ⚠️ **「哪条水位最近」全站只有一个实现**：`stats.ts` 的 `actionBinding()`
+    （详情页、收件箱、浮窗、`/api/all` 都读它）。2026-12 之前是两套：网页的
+    `bindingLevel()` 只看下跌侧两条、浮窗的 `actionBinding()` 看四条，于是标普500
+    在网页上是「距 60 日 -7%」、在浮窗上是「200 日均价（上涨侧 +16%）」——
+    同一份数据两个答案。`bindingLevel()` 已删除；`OverviewRow` 也随之去掉了
+    `to60` / `to200`（那是它的入参）。改这条规则就是在改公共契约：
+    详情页头部（「未进入水位 · 距 200 日 +16%（上涨侧）」）、收件箱的「还需涨/跌」、
+    浮窗的 `binding` 都会跟着变。
+
     现在收件箱每行都渲状态词，位置固定在名称之后、数字之前。
     `.smoke/check.mjs` 有一条交叉断言把「收件箱触发行数」与「`/api/all` 的 actionable 数」
     钉成 1:1 —— 单看路由断言发现不了「两侧各自都能拿出来、但彼此没关系」这种问题。
 
     ⚠️ 数标记靠的是 `data-water-trigger="<级别>"` 属性，**不是文案**：2026-09 重标后
     标记措辞随证据级别变（robust/eraOnly 写「值得关注」、fragile 写「已进入水位 · 证据薄弱」），
-    数文案的哨兵会因为改措辞而误报。级别取 **binding 那一侧**（`bindingLevel()`），
-    与排序、详情页水位格同源。
+    数文案的哨兵会因为改措辞而误报。级别取**实际触发的那条**（`triggerLevel`），
+    与排序、详情页水位格同源；不要再从「离得最近的那条」反推（见 `.smoke/check-grades.mjs`
+    的对照组）。
 
 13. **数据兜底是四级链，`DailyData.source` 有三态**。顺序：
     内存缓存（实时，≤20min）→ 平台缓存 Cache API（实时，≤20min）→

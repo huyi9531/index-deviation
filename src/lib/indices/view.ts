@@ -7,6 +7,7 @@
  * 共用同一套判定，避免出现第二套「值得关注」。
  */
 import { actionOf, type ActionKey } from './registry'
+import { actionBinding } from './stats'
 import type { EvidenceGrade } from './registry'
 import type { OverviewRow } from './types'
 
@@ -98,40 +99,35 @@ export function displayedDev(row: OverviewRow): { value: number; key: 'dev60' | 
 
 export interface NearestWater {
   key: 'dev60' | 'dev200'
+  /** down = 跌到低位，up = 涨到高位（文案要据此写「还需跌 / 还需涨」） */
+  dir: 'down' | 'up'
   /** 该水位的偏离度阈值（%） */
   level: number
   /**
-   * 到该水位还需下跌多少（**价格 %**，恒为正）。
+   * 到该水位还需变动多少（**价格 %**，恒为正）。
    *
    * 2026-12 从「偏离度差（pp）」换成价格口径：同一个距离在详情页写「还需跌 4.5%」、
    * 在收件箱写「4.64pp」，两个数字都对但读者会以为有一个是错的；而且 `pp` 在本站
-   * 还用于「超额 / 胜率差」，一词两义。价格口径与详情页逐字一致，比 pp 更适合直接比较。
+   * 还用于「超额 / 胜率差」，一词两义。
    */
   gapPct: number
 }
 
 /**
- * 未触发时离得最近的那条**下跌侧**水位。
+ * 未触发时离得最近的那条水位 —— **四条都算**（下跌侧两条 + 上涨侧两条）。
  *
- * 只有 `to60` / `to200` 是可用的：它们是「还需跌多少」的价格口径；
- * 上涨侧水位不在 OverviewRow 里，所以这里不假装知道。
+ * 直接复用 `stats.ts` 的 `actionBinding()`：详情页、收件箱、浮窗、/api 对
+ * 「哪条水位最近」只能有一个答案。旧实现只看 `to60` / `to200`（下跌侧），
+ * 于是标普500 在收件箱是「距 60 日 -7%」、在浮窗是「200 日均价（上涨侧 +16%）」。
  */
 export function nearestWater(row: OverviewRow): NearestWater | null {
-  const candidates: { key: 'dev60' | 'dev200'; to: number; dev: number }[] = []
-  if (row.to60 !== null) candidates.push({ key: 'dev60', to: row.to60, dev: row.dev60 })
-  if (row.to200 !== null) candidates.push({ key: 'dev200', to: row.to200, dev: row.dev200 })
-  if (candidates.length === 0) return null
-
-  const best = candidates.reduce((a, b) => (Math.abs(a.to) <= Math.abs(b.to) ? a : b))
-  // 水位取 registry 的标定值，不从 round2 后的价格距离反推 ——
-  // 反推会让 -10 变成 -9.95，页面上就成了「-10.0%」。
-  const actionLevel = actionOf(row.id)[best.key]
-  // 价格变动 → 偏离度变动：Δdev = 100 × ln(1 + Δprice/100)
-  const dDev = 100 * Math.log(1 + best.to / 100)
+  const bind = actionBinding(row.dev60, row.dev200, actionOf(row.id))
+  if (!bind || bind.triggered) return null
   return {
-    key: best.key,
-    level: actionLevel ?? round2(best.dev + dDev),
-    gapPct: round2(Math.abs(best.to)),
+    key: bind.side,
+    dir: bind.dir,
+    level: bind.level,
+    gapPct: round2(Math.abs(bind.move)),
   }
 }
 

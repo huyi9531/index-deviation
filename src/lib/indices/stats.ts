@@ -477,9 +477,9 @@ export function triggeredLevel(
  * 触发标记的证据级别 = **实际触发的那条水位**的级别。未触发回 null（不是 'none'：
  * 那是「有水位但没证据」的意思，两者在 UI 上不一样）。
  *
- * ⚠️ 不能拿 `bindingLevel(to60, to200)` 再取级别：那两个数是**下跌侧**的「还需跌 %」，
- * 上涨触发时它们都是大正数，于是会随手挑一条下跌侧水位 —— 恒生科技的 up60 是
- * robust，上涨触发时却会被标成「证据薄弱」（2026-12 发现的 bug）。
+ * ⚠️ 不能拿 `actionBinding()` 选出来的那条再取级别：binding 回答的是「离哪条最近」，
+ * 不一定是「哪条触发了」。2026-12 的 bug 就是这么来的——恒生科技的 up60 是 robust，
+ * 上涨触发时却按最近的那条下跌侧水位标成了「证据薄弱」。
  */
 export function gradeOfTriggered(
   indexId: string,
@@ -497,54 +497,18 @@ export function gradeOfTriggered(
 }
 
 /**
- * 判定「当前该看哪一条水位」，返回 binding 的那一侧与它的距离（价格 %）。
+ * 「现在离哪条水位最近」——**全站唯一的规则**，详情页、收件箱、浮窗、/api 都读它。
  *
- * 两个调用点 —— 总览排序（`index.tsx` 的 `distanceToAction`）与详情页水位格
- * （`Blocks.tsx` 的 `SummaryStrip`）—— 必须共用它。它们曾经各写一份，于是
- * 「dev60 已触发、dev200 未触发」的指数会在一屏之内自相矛盾：标签说「值得关注」，
- * 格子却说「到 -16% 水位还需跌 17%」（2026-09 的科创50 就是这个形状）。
- *
- * 入参就是 `CurrentStatus` / `OverviewRow` 上那两个已经算好的「还需跌 %」
- * （`priceMoveTo` 的产物：触发时为 0、无水位时为 null），所以不用再传水位值进来 ——
- * 那条信息已经含在这两个数里了。
+ * 2026-12 之前有两套：网页的 `bindingLevel()` 只认下跌侧两条（入参是「还需跌 %」），
+ * 而浮窗的 `actionBinding()` 认四条。同一时刻标普500 在网页上被显示成「距 60 日 -7%」、
+ * 在浮窗上却是「200 日均价」（上涨侧 +16% 更近）——同一份数据两个答案。
+ * 现已合并：`bindingLevel()` 删除，四个调用点全走这里。
  *
  * 规则：
- *   ① 已跌破的优先（move === 0）—— 触发的那条才是当前 binding 的水位；
- *      两条都触发时取 200 日（长期中枢、信号更重，与改动前的展示一致）。
- *   ② 都未触发时取近的那条（离动手更近）。
- *   ③ 两条都没标定水位 → null，由渲染层显示「无水位」，不编一个数字糊过去。
- */
-export function bindingLevel(
-  to60: number | null,
-  to200: number | null,
-): { side: 'dev60' | 'dev200'; move: number } | null {
-  const sides = [
-    { side: 'dev60' as const, move: to60 },
-    { side: 'dev200' as const, move: to200 },
-  ].filter((s): s is { side: 'dev60' | 'dev200'; move: number } => s.move !== null)
-  if (sides.length === 0) return null
-
-  const triggered = sides.filter((s) => s.move === 0)
-  if (triggered.length > 0) {
-    return triggered.find((s) => s.side === 'dev200') ?? triggered[0]
-  }
-  return sides.reduce((a, b) => (Math.abs(b.move) < Math.abs(a.move) ? b : a))
-}
-
-/**
- * 双向 binding：该用哪一条均线来表述「现在离极端有多远」。
- *
- * `bindingLevel()` 只认下跌侧（入参是两条「还需跌 %」），而浮窗要同时报涨和跌。
- * 与其让客户端按 `flags` 自己选一遍（那会造出第二套判定，站点为同类问题返工过），
- * 不如在服务端就把它算好一并下发。
- *
- * 与 `bindingLevel()` 的对应关系（下跌侧两个水位都标定时两者一致）：
  *   ① 已触发的优先；多条触发时取**越过阈值最深**的那条，并列优先 200 日；
- *   ② 都未触发时取离阈值**最近**的那条（`|dev − level|` 最小）；
+ *   ② 都未触发时取离阈值**最近**的那条（`|dev − level|` 最小）。这与用价格距离
+ *      `|e^(Δdev/100) − 1|` 是同序的（正负两侧各自单调），所以不必再换单位；
  *   ③ 一个水位都没标定 → null，由渲染层写「无水位」，不编数字。
- *
- * 为什么用 `|dev − level|` 而不是 `priceMoveTo` 的价格差：后者是 `e^x` 变换，
- * 单调但与 dev 距离同序，比较结果等价；而 dev 距离不用再处理正负号。
  */
 export interface ActionBinding {
   side: 'dev60' | 'dev200'
@@ -555,6 +519,11 @@ export interface ActionBinding {
   /** 该侧的标定阈值 */
   level: number
   triggered: boolean
+  /**
+   * 到该水位还需变动多少（**价格 %**，带符号）：下跌侧为负（还需跌）、
+   * 上涨侧为正（还需涨）。已触发时该数没有意义，看 `triggered`。
+   */
+  move: number
 }
 
 export function actionBinding(
@@ -567,15 +536,25 @@ export function actionBinding(
     up200?: number | null
   },
 ): ActionBinding | null {
+  // 价格口径的位移：目标在上方为正（还需涨）、在下方为负（还需跌）
+  const moveTo = (dev: number, level: number) => (Math.exp((level - dev) / 100) - 1) * 100
   const cands: ActionBinding[] = []
-  if (action.dev60 !== null)
-    cands.push({ side: 'dev60', dir: 'down', dev: dev60, level: action.dev60, triggered: dev60 <= action.dev60 })
-  if (action.dev200 !== null)
-    cands.push({ side: 'dev200', dir: 'down', dev: dev200, level: action.dev200, triggered: dev200 <= action.dev200 })
-  if (action.up60 != null)
-    cands.push({ side: 'dev60', dir: 'up', dev: dev60, level: action.up60, triggered: dev60 >= action.up60 })
-  if (action.up200 != null)
-    cands.push({ side: 'dev200', dir: 'up', dev: dev200, level: action.up200, triggered: dev200 >= action.up200 })
+  if (action.dev60 !== null) {
+    const triggered = dev60 <= action.dev60
+    cands.push({ side: 'dev60', dir: 'down', dev: dev60, level: action.dev60, triggered, move: moveTo(dev60, action.dev60) })
+  }
+  if (action.dev200 !== null) {
+    const triggered = dev200 <= action.dev200
+    cands.push({ side: 'dev200', dir: 'down', dev: dev200, level: action.dev200, triggered, move: moveTo(dev200, action.dev200) })
+  }
+  if (action.up60 != null) {
+    const triggered = dev60 >= action.up60
+    cands.push({ side: 'dev60', dir: 'up', dev: dev60, level: action.up60, triggered, move: moveTo(dev60, action.up60) })
+  }
+  if (action.up200 != null) {
+    const triggered = dev200 >= action.up200
+    cands.push({ side: 'dev200', dir: 'up', dev: dev200, level: action.up200, triggered, move: moveTo(dev200, action.up200) })
+  }
   if (cands.length === 0) return null
 
   const depth = (c: ActionBinding) => (c.dir === 'down' ? c.level - c.dev : c.dev - c.level)
@@ -685,8 +664,6 @@ export function currentStatus(
     dev200: s.dev200[i],
     pct60,
     pct200,
-    toThreshold60: priceMoveTo(s.dev60[i], action.dev60),
-    toThreshold200: priceMoveTo(s.dev200[i], action.dev200),
     waterTriggered: waterTriggered(s.dev60[i], s.dev200[i], action),
     triggeredSide: downHit ? 'down' : upHit ? 'up' : null,
     signal,
@@ -708,11 +685,6 @@ function rankText(pct: number, word: string): string {
  * target 为 null 表示该指数在这个口径上没有标定出行动水位（历史上无超额），
  * 此时返回 null，由渲染层显示「无水位」，而不是编一个数字糊过去。
  */
-export function priceMoveTo(cur: number, target: number | null): number | null {
-  if (target === null) return null
-  if (cur <= target) return 0
-  return (Math.exp((target - cur) / 100) - 1) * 100
-}
 
 /** 校验用：由收盘价与均线重算偏离度，确保与序列一致 */
 export function verifyDeviation(close: number, ma: number): number {

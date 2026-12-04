@@ -268,12 +268,6 @@ export interface CurrentStatus {
   pct60: number
   pct200: number
   /**
-   * 距离负向阈值还需下跌多少（%，价格口径）。
-   * 已进入水位时为 0；该口径没有标定出水位时为 null。
-   */
-  toThreshold60: number | null
-  toThreshold200: number | null
-  /**
    * 是否触达该指数任一标定水位（两侧都算，唯一判定见 stats.ts 的 waterTriggered）。
    * 与 signal.tone 无关：tone 只看分位，不含统计优势。
    */
@@ -492,12 +486,6 @@ export interface OverviewRow {
   dev60: number
   dev200: number
   /**
-   * 距离该口径的「行动水位」还需下跌多少（%，价格口径）。已进入水位时为 0，
-   * 该口径没有标定水位时为 null。收件箱的「最近 3 个」按它排序。
-   */
-  to60: number | null
-  to200: number | null
-  /**
    * 是否触达任一标定水位（**两侧都算**）。与 /api 的 `actionable` 同义、同源
    * （stats.ts 的 waterTriggered），收件箱的「N 个进入水位」用它 —— 不看分位。
    */
@@ -505,15 +493,14 @@ export interface OverviewRow {
   /**
    * 触发的是哪一侧：down = 跌到低位，up = 涨到高位，null = 未触发。
    *
-   * 为什么需要单独一个字段：`to60` / `to200` 只表达「到下跌侧水位还需跌多少」，
-   * 上涨侧触发时它们不是 0。只看 `bindingLevel(to60, to200)` 会对一个已触发的
-   * 指数显示「还需跌 x%」——2026-12 纳斯达克100 上涨侧触发时就踩过。
+   * 与 `triggerLevel` 分开是因为文案要写「已跌破 / 已涨破」，
+   * 而排序与证据级别要的是**具体哪一条**水位。
    */
   triggeredSide: 'down' | 'up' | null
   /**
-   * 实际触发的是**哪一条**水位（未触发为 null）。证据级别按它取，不按 binding ——
-   * binding 的入参是下跌侧的「还需跌 %」，上涨触发时会挑到一条下跌侧水位，
-   * 把 robust 的上涨信号标成「证据薄弱」（2026-12 恒生科技的 up60 就是这样）。
+   * 实际触发的是**哪一条**水位（未触发为 null）。证据级别按它取，不按距离最近的 binding ——
+   * 上涨触发时 binding 可能指向下跌侧那条，于是 robust 的上涨信号会被标成「证据薄弱」
+   * （2026-12 恒生科技的 up60 就是这样）。
    */
   triggerLevel: ActionKey | null
   /** 该水位的证据级别；未触发为 null。UI 的「值得关注 / 证据薄弱」只看它 */

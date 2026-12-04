@@ -568,7 +568,14 @@ export function actionBinding(
     return best
   }
 
-  const gap = (c: ActionBinding) => Math.abs(c.dev - c.level)
+  // 没触发时「取最近的那条」用的是**价格口径**的位移，不是偏离度差（pp）。
+  //
+  // 页面、收件箱、浮窗显示的都是「还需涨跌 x%」，所以选哪条最近必须用同一把尺子：
+  // dev60 与 dev200 不在同一水平时分母不一样，两种尺子会给出不同答案。
+  // 实测（2026-12，标普500 dev60=+2.05 / dev200=+7.45）：60 日下跌侧水位 -7 差 9.05pp、
+  // 200 日上涨侧水位 +16 差 8.55pp，按 pp 选上涨侧；换算成价格是 8.65% 与 8.93%，
+  // 下跌侧反而更近。pp 在本站专用于超额/胜率差，不用来描述偏离度距离。
+  const gap = (c: ActionBinding) => Math.abs(c.move)
   let near = cands[0]
   for (const c of cands) if (gap(c) < gap(near)) near = c
   return near

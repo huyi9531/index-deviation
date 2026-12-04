@@ -1,8 +1,8 @@
 import { Link, Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
-import { fmtDate, fmtDateTime, fmtPct } from '~/lib/format'
+import { fmtDate, fmtDateTime } from '~/lib/format'
 import { INDICES, MARKET_LABEL, PROVIDER_COVERAGE } from '~/lib/indices/registry'
 import { getOverview } from '~/lib/indices/service'
-import { displayedDev, inboxRows, railRows, railStatus } from '~/lib/indices/view'
+import { railRows, railStatus } from '~/lib/indices/view'
 import type { OverviewRow } from '~/lib/indices/types'
 
 export const Route = createFileRoute('/_shell')({
@@ -26,7 +26,6 @@ function Shell() {
         : `${fmtDate(firstDate).slice(5)} ~ ${fmtDate(lastDate).slice(5)}`
   const ordered = railRows(data.rows)
   const nonLive = data.rows.filter((r) => r.source !== 'live').length
-  const { near } = inboxRows(data.rows)
 
   // 快照的 fetchedAt 是「本次读快照」的时刻，不是数据生成时刻；把它混进
   // 「抓取于」窗口会得到跨越两个月的假区间。只聚合 live / cached。
@@ -90,28 +89,24 @@ function Shell() {
       </header>
 
       <div className="lg:flex lg:items-start">
-        {/* 左栏：十个指数的常驻列表。有几个触到水位，从这里一眼看到。 */}
-        <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
-          <TodayChip n={actionable} atHome={atHome} />
-          <p className="mb-1.5 mt-[18px] px-3 text-micro uppercase tracking-[0.12em] text-muted">
+        {/* 左栏：**导航，不是仪表盘**。只答「有哪 10 个、哪几个触到了」，
+            偏离度、口径、证据级别一律交给中间那一栏 —— 同屏两列各说一遍同一组数字
+            是首页最主要的重复（2026-12 改）。首页时连水位计数都不写：右边的 h1 就在说这件事。 */}
+        <aside className="hidden w-[184px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
+          {atHome ? null : <TodayChip n={actionable} />}
+          <p
+            className={`mb-1.5 px-2.5 text-micro uppercase tracking-[0.12em] text-muted ${atHome ? '' : 'mt-[18px]'}`}
+          >
             {INDICES.length} 个指数
           </p>
           {ordered.map((row) => (
             <RailRow key={row.id} row={row} />
           ))}
-          <div className="mt-4 flex items-center gap-2 border-t border-line px-2.5 pt-3">
-            <Link to="/method" className="text-small text-muted hover:text-ink">
-              方法与数据
-            </Link>
-            <span className="num ml-auto text-micro text-muted">
-              {lastDate ? `${String(lastDate).slice(4, 6)}-${String(lastDate).slice(6, 8)}` : '—'}
-            </span>
-          </div>
         </aside>
 
         {/* 手机 / 窄屏：左栏压成一条可横滑的指数带。 */}
         <nav className="sticky top-[46px] z-20 flex h-12 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2.5 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <HomePill n={actionable} atHome={atHome} />
+          {atHome ? null : <HomePill n={actionable} />}
           {ordered.map((row) => (
             <Link
               key={row.id}
@@ -145,70 +140,49 @@ function Shell() {
           </footer>
         </main>
       </div>
-
-      {/* 收件箱的「最近 3 个」在数据为空时也要有去处；这里只给屏幕阅读器一个稳定锚点。 */}
-      <span className="sr-only">还没触到水位的指数：{near.slice(0, 3).map((r) => r.name).join('、')}</span>
     </div>
   )
 }
 
-function TodayChip({ n, atHome }: { n: number; atHome: boolean }) {
-  const cls = 'flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left'
-  const body = (
-    <>
+/** 非首页时的回首页入口，顺带报水位计数 —— 那是左栏此刻唯一能说出的状态。 */
+function TodayChip({ n }: { n: number }) {
+  return (
+    <Link
+      to="/"
+      className="flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left"
+    >
       <span className="text-small font-semibold text-steel">水位</span>
       <span className="num text-kpi font-semibold leading-none text-steel">{n}</span>
       <span className="text-micro text-steel/80">个</span>
-    </>
-  )
-  // 首页上这个 chip 是状态，不是入口：`<a href="/">` 点了什么都不发生（指针变了、没跳转）。
-  return atHome ? (
-    <div className={cls}>{body}</div>
-  ) : (
-    <Link to="/" className={cls}>
-      {body}
     </Link>
   )
 }
 
-/** 手机横条上的首页入口：在首页时同样是状态而不是链接。 */
-function HomePill({ n, atHome }: { n: number; atHome: boolean }) {
-  const cls =
-    'flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel'
-  const body = (
-    <>
+/** 手机横条上的回首页入口。首页时不渲染：那一条的位置就是「你在首页」，
+ *  而旁边的 h1 已经在报同一个数 —— 报两次是这个页面最好识别的重复。 */
+function HomePill({ n }: { n: number }) {
+  return (
+    <Link
+      to="/"
+      className="flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
+    >
       <span className="text-small font-semibold">水位</span>
       <span className="num text-lead font-semibold leading-none">{n}</span>
-    </>
-  )
-  return atHome ? (
-    <div className={cls}>{body}</div>
-  ) : (
-    <Link to="/" className={cls}>
-      {body}
     </Link>
   )
 }
 
+/** 左栏一行：名称 + 状态点。**故意不带数字**，见 aside 上的注释。 */
 function RailRow({ row }: { row: OverviewRow }) {
-  // 同一列里混着 60 日与 200 日两个量（取哪条由显示的数值与排序共同决定），
-  // 不标口径就会被横向比较。2–3 字符，不新开一列。
-  const dev = displayedDev(row)
   return (
     <Link
       to="/i/$indexId"
       params={{ indexId: row.id }}
       activeProps={{ className: 'bg-wash text-ink shadow-[inset_2px_0_0_var(--color-steel)]' }}
       className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-ink-2 hover:bg-wash"
+      title={railStatus(row) === 'hit' ? '已到标定水位' : undefined}
     >
       <span className="min-w-0 flex-1 truncate text-body">{row.name}</span>
-      <span className="num shrink-0 text-micro text-muted">{fmtPct(dev.value)}</span>
-      <span
-        className="shrink-0 text-micro text-muted"
-        title={dev.key === 'dev60' ? '60 日偏离度' : '200 日偏离度'}
-      >
-        {dev.key === 'dev60' ? '60' : '200'}
-      </span>
       <StatusDot status={railStatus(row)} />
     </Link>
   )

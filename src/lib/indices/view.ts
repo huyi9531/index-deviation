@@ -82,21 +82,6 @@ export function railRows(rows: readonly OverviewRow[]): OverviewRow[] {
   return [...hit, ...near]
 }
 
-/**
- * 左栏该显示哪一条偏离度：与「触发 / 距离」说的是同一条，避免
- * 数字是 200 日、旁边却写「距 60 日水位」的错位。
- */
-export function displayedDev(row: OverviewRow): { value: number; key: 'dev60' | 'dev200' } {
-  const trigger = row.triggerLevel
-  if (trigger) {
-    const key = trigger === 'dev60' || trigger === 'up60' ? 'dev60' : 'dev200'
-    return { value: key === 'dev60' ? row.dev60 : row.dev200, key }
-  }
-  const near = nearestWater(row)
-  if (near) return { value: near.key === 'dev60' ? row.dev60 : row.dev200, key: near.key }
-  return { value: row.dev200, key: 'dev200' }
-}
-
 export interface NearestWater {
   key: 'dev60' | 'dev200'
   /** down = 跌到低位，up = 涨到高位（文案要据此写「还需跌 / 还需涨」） */

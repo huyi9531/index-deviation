@@ -67,9 +67,11 @@ function TodayPage() {
               <b className="font-semibold text-amber">{weak} 个证据薄弱</b>
             ) : null}
             <span className="mx-2 text-muted">·</span>
+            只看水位，不看分位
           </>
-        ) : null}
-        只看水位，不看分位
+        ) : (
+          <>这不等于「没事」，只是没有到标定线 · 只看水位，不看分位</>
+        )}
       </p>
 
       {nonLive.length > 0 ? (
@@ -90,59 +92,33 @@ function TodayPage() {
         </div>
       ) : null}
 
+      {/* 两组都列全量：「每个数是多少」在同一屏里只出现一次。
+          左栏只负责导航（名称 + 状态点），数都在这边 —— 同屏两列各说一遍是旧版首页
+          最主要的重复（2026-12 改）。 */}
       {hit.length > 0 ? (
-        <>
-          <div className="mt-[26px] border-t border-line">
-            <div className="flex items-baseline gap-2.5 pt-3.5 text-micro uppercase tracking-[0.08em] text-muted">
-              <span>已到标定水位</span>
-            </div>
-            {hit.map((row) => (
-              <TriggerRow key={row.id} row={row} />
+        <div className="mt-[26px] border-t border-line">
+          <div className="flex items-baseline gap-2.5 pt-3.5 text-micro uppercase tracking-[0.08em] text-muted">
+            <span>已到标定水位</span>
+          </div>
+          {hit.map((row) => (
+            <TriggerRow key={row.id} row={row} />
+          ))}
+        </div>
+      ) : null}
+
+      {near.length > 0 ? (
+        <div className={hit.length > 0 ? 'mt-[22px]' : 'mt-[26px] border-t border-line pt-3.5'}>
+          <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-muted">
+            <span>还没进入</span>
+            <span className="ml-auto normal-case tracking-normal">到最近一条水位</span>
+          </div>
+          <div className="mt-0.5">
+            {near.map((row) => (
+              <NearRow key={row.id} row={row} />
             ))}
           </div>
-
-          {near.length > 0 ? (
-            <div className="mt-[22px]">
-              <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-muted">
-                <span>还没进入，但最近</span>
-                <span className="ml-auto normal-case tracking-normal">到最近一条水位</span>
-              </div>
-              <div className="mt-0.5">
-                {near.slice(0, 3).map((row) => (
-                  <NearRow key={row.id} row={row} />
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <div className="mt-6 border-t border-line pt-6">
-          <p className="max-w-[560px] text-body leading-relaxed text-muted">
-            这不等于「没事」，只是没有到标定线。下面是最近的 3 个；全部 10 个仍在左栏。
-          </p>
-          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2">
-            {near.slice(0, 3).map((row) => {
-              const n = nearestWater(row)
-              return (
-                <Link
-                  key={row.id}
-                  to="/i/$indexId"
-                  params={{ indexId: row.id }}
-                  className="border-b border-line pb-0.5 text-small text-ink-2 hover:text-ink"
-                >
-                  {row.name}
-                  {n ? (
-                    <span className="ml-2 text-micro text-muted">
-                      {n.dir === 'up' ? '还需涨' : '还需跌'}
-                    </span>
-                  ) : null}
-                  {n ? <span className="num ml-1 text-muted">{n.gapPct.toFixed(1)}%</span> : null}
-                </Link>
-              )
-            })}
-          </div>
         </div>
-      )}
+      ) : null}
 
       <p className="mt-8 border-t border-line pt-3.5 text-micro leading-relaxed text-muted">
         水位成立 ≠ 今天必涨。证据级别在详情页。

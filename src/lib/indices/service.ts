@@ -74,7 +74,9 @@ interface Bundle {
 //      被钉住的旧序列会继续被返回（本地 dev 冷启动看不出来，线上复核才暴露）。
 // v20: 总览改收件箱后 OverviewRow 不再含 analog / spark / close 等字段（左栏每个
 //      页面都要渲染，邻域统计是总览最贵的一段 CPU）。**载荷结构变更**，递增。
-const CACHE_VERSION = 21
+// v21: `actionBinding()` 没触发时改按**价格口径**选最近水位（旧实现用偏离度差，
+//      dev60/dev200 不在同一水平时不保序）—— 结构没变但 binding / bindingDev 的值变了。
+const CACHE_VERSION = 22
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 

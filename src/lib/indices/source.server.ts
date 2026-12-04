@@ -528,6 +528,8 @@ export async function cachedJson<T>(
   if (memo && Date.now() - memo.at < ttlSeconds * 1000) return memo.value as T
 
   const cache = cfCache()
+  // v18: `actionBinding()` 没触发时改按价格口径选最近水位（与 service.ts 的
+  //      CACHE_VERSION v21 同步）—— 结构没变但 binding / bindingDev 的值变了。
   // v16: OverviewRow 瘦身（总览改收件箱后不再需要 analog / spark / close 等），
   //      载荷结构变更，与 service.ts 的 CACHE_VERSION v20 同步递增。
   // v13: `pickBase`/`putKv` 改并集（补上 KV 缺失的 K 线）—— 结构没变但值变了，
@@ -546,7 +548,7 @@ export async function cachedJson<T>(
   // v6: 兜底链加 KV 层，DataMeta.source 多出 'cached' 状态
   // v5: payload 结构变更（SignalLevel 去 actionable、改拎 waterTriggered）
   // v4: 同行位置改展示超额（excess20）而非裸胜率
-  const url = `https://deviation-monitor.internal/payload/v17/${key}`
+  const url = `https://deviation-monitor.internal/payload/v18/${key}`
   if (cache) {
     try {
       const hit = await cache.match(url)

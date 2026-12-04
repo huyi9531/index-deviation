@@ -283,7 +283,8 @@ for (const path of apiPaths) {
 
 /**
  * 交叉断言（收件箱排序）：已触发的按证据级别分组、同组内按偏离深度降序；
- * 「还没进入，但最近」按离水位距离升序，且与从 `/api/all` 独立算出的最近 3 个一致。
+ * 「还没进入」按离水位距离升序，且**全量**与从 `/api/all` 独立算出的序列一致
+ * （2026-12 起首页列全量，左栏只做导航；旧版只比前 3 个）。
  *
  * 这里不依赖 class 名与温度文案：改版式不该让断言失效。
  * 判据只看 data-trigger-* / data-near-* 属性。距离用**价格口径**
@@ -383,10 +384,13 @@ for (const path of apiPaths) {
     .map((s) => ({ name: s.name, gap: gapOf(s) }))
     .filter((r) => Number.isFinite(r.gap))
     .sort((a, b) => a.gap - b.gap)
-    .slice(0, 3)
-  const shown = near.slice(0, 3).map((r) => r.name)
+  // 全量对比，不是前 3 个：首页那一组列的是所有未触发指数，
+  // 漏一行 / 多一行都是「左栏与中间分工」这条契约的破坏。
+  const shown = near.map((r) => r.name)
   if (expected.map((r) => r.name).join('|') !== shown.join('|')) {
-    problems.push(`最近 3 个应为 [${expected.map((r) => r.name).join('、')}]，页面显示 [${shown.join('、')}]`)
+    problems.push(
+      `还没进入应列全 [${expected.map((r) => r.name).join('、')}]，页面显示 [${shown.join('、')}]`,
+    )
   }
   // 数字也要对：页面显示的价格距离必须等于由 flags 反解出的值（容差 0.06，
   // 因为页面按 toFixed(1) 渲染、API 的偏离度保留两位）。
@@ -472,6 +476,8 @@ for (const path of apiPaths) {
  * 判据只比「哪一侧」，不比具体数值，所以与当天涨跌无关：
  *   有任一 flag 触发 → binding 必须指向一个**已触发**的口径；
  *   都没触发         → binding 必须指向离阈值**最近**的口径（并列时任一侧都算对）。
+ *                       最近 = 价格口径（`exp(threshold − value) − 1`），与页面显示的那个
+ *                       「还需涨跌 x%」同一把尺子；pp 不保序（2026-12 修）。
  */
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()
@@ -492,9 +498,12 @@ for (const path of apiPaths) {
     if (hit.length > 0) {
       for (const f of hit) okSides.add(sideOf(f.key))
     } else {
-      const gaps = cands.map((f) => Math.abs(f.value - f.threshold))
+      const gaps = cands.map((f) => Math.abs((Math.exp((f.threshold - f.value) / 100) - 1) * 100))
       const minGap = Math.min.apply(null, gaps)
-      for (const f of cands) if (Math.abs(f.value - f.threshold) === minGap) okSides.add(sideOf(f.key))
+      for (const f of cands) {
+        const g = Math.abs((Math.exp((f.threshold - f.value) / 100) - 1) * 100)
+        if (g === minGap) okSides.add(sideOf(f.key))
+      }
     }
     if (!okSides.has(s.binding)) {
       problems.push(`${s.name} binding=${s.binding} 但按 flags 应为 ${Array.from(okSides).join(' 或 ')}`)
@@ -774,9 +783,10 @@ for (const path of apiPaths) {
  * 点过去看到的是 200 日 -10%，两个页面各说一条水位。
  *
  * 判据刻意只看「页面自身是否自洽」（头部「距 60 日」 ↔ 链接 ma=dev60），
- * 不去比 `/api/all` 的 binding：后者是浮窗用的 `actionBinding()`，它同时考虑上涨侧、
- * 且用偏离度差而不是价格距离，两边会选出不同的一条（标普500：浮窗选 200 日上涨侧 +16%，
- * 页面选 60 日下跌侧 -7%，两者相差 0.3pp）。那两套规则的合并是单独一件事，不在本轮。
+ * 不去比 `/api/all` 的 binding：两边的选择对象不同（链接只映射周期、不映射方向），
+ * 比了会把「上涨侧水位也归到 200 日页签」误判成不一致。
+ * 「哪条最近」的规则本身由 stats.ts 的 `actionBinding()` 唯一实现，
+ * 页面、收件箱、浮窗、`/api/all` 都调它（2026-12 起价格口径，pp 不保序）。
  */
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()

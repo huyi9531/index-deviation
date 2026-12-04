@@ -40,6 +40,15 @@ const STEEL = '#1f5096'
 const AMBER = '#a35a1c'
 const WATER = '#b8b3a8'
 
+/** 证据级别的中文短词。只在「证据：…」这一行用，长说法在 EVIDENCE_LABEL 里。
+ *  之前直接渲染 `fragile` / `eraOnly`，把内部枚举漏到了界面上。 */
+const GRADE_WORD: Record<EvidenceGrade, string> = {
+  robust: '站得住',
+  eraOnly: '仅当代',
+  fragile: '薄弱',
+  none: '无',
+}
+
 export const Route = createFileRoute('/_shell/i/$indexId')({
   params: {
     parse: (raw) => {
@@ -131,7 +140,9 @@ function DetailPage() {
     const label = `${k === 'dev60' || k === 'up60' ? '60' : '200'} 日${k === 'up60' || k === 'up200' ? '（偏高）' : ''}`
     gradeGroups.set(g, [...(gradeGroups.get(g) ?? []), label])
   }
-  const gradeText = [...gradeGroups].map(([g, labels]) => `${labels.join(' / ')} ${g}`).join(' · ')
+  const gradeText = [...gradeGroups]
+    .map(([g, labels]) => `${labels.join(' / ')}${labels.length > 1 ? '均' : ''}${GRADE_WORD[g]}`)
+    .join(' · ')
 
   const levelText = (key: 'dev60' | 'dev200') => {
     const upKey = key === 'dev60' ? 'up60' : 'up200'

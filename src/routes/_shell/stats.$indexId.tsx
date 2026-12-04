@@ -165,18 +165,6 @@ function StatsPage() {
 
       <div className="mt-4 rounded-lg border border-line px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-          <span
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-semibold ${
-              copy.tone === 'ok'
-                ? 'bg-steel-soft text-steel'
-                : copy.tone === 'weak'
-                  ? 'bg-amber-soft text-amber'
-                  : 'bg-surface-2 text-muted'
-            }`}
-          >
-            <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
-            {grade}
-          </span>
           <h2 className="text-[17px] font-semibold tracking-[-0.01em]">{emptyTitle}</h2>
           <span className="num text-[11px] text-muted">
             {sideLabel} · {level === null ? '无水位' : `${fmtLevel(level)}% 水位`}

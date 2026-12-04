@@ -705,7 +705,14 @@ for (const path of apiPaths) {
       problems.push(`${path} 只拿到 ${html.length} 字节，无法判定`)
       continue
     }
-    const found = words.filter((w) => html.includes(w))
+    // 只看**可见文本**：`data-water-trigger="fragile"` 这类机器属性要保留
+    // （.smoke 的其它断言靠它数标记），内嵌 loader JSON 里也有原始枚举。
+    const text = html
+      .replace(/<script[\s\S]*?<\/script>/g, ' ')
+      .replace(/<style[\s\S]*?<\/style>/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+    const found = words.filter((w) => text.includes(w))
     if (found.length) problems.push(`${path} 仍有：${found.join(' | ')}`)
   }
   const ok = problems.length === 0

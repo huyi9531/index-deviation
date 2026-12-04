@@ -194,7 +194,7 @@ function RailRow({ row }: { row: OverviewRow }) {
   )
 }
 
-function StatusDot({ status }: { status: 'ok' | 'weak' | 'quiet' }) {
-  const cls = status === 'ok' ? 'bg-steel' : status === 'weak' ? 'bg-amber' : 'bg-[#cfcbc2]'
+function StatusDot({ status }: { status: 'hit' | 'quiet' }) {
+  const cls = status === 'hit' ? 'bg-steel' : 'bg-[#cfcbc2]'
   return <span aria-hidden="true" className={`h-[5px] w-[5px] shrink-0 rounded-full ${cls}`} />
 }

@@ -10,7 +10,14 @@ import { actionOf, evidenceOfLevel, type ActionKey } from './registry'
 import type { EvidenceGrade } from './registry'
 import type { OverviewRow } from './types'
 
-export type RailStatus = 'ok' | 'weak' | 'quiet'
+/**
+ * 左栏状态点：**只编码「是否触到水位」**两种状态。
+ *
+ * 曾经是三色（钢蓝 = 站得住、琥珀 = 薄弱、灰 = 未触发）。三色编码要一行图例才能懂，
+ * 而图例本身就是又一个要读的元素；证据级别在收件箱与详情页已经写了两次，
+ * 左栏只负责导航。
+ */
+export type RailStatus = 'hit' | 'quiet'
 
 /** 触发证据的排序：站得住的在前，薄弱的随后。 */
 function gradeRank(grade: EvidenceGrade | null): number {
@@ -21,8 +28,7 @@ function gradeRank(grade: EvidenceGrade | null): number {
 
 /** 左栏 / 收件箱共用的状态点：只看阈值口径，不看分位。 */
 export function railStatus(row: OverviewRow): RailStatus {
-  if (!row.waterTriggered) return 'quiet'
-  return row.triggerGrade === 'fragile' ? 'weak' : 'ok'
+  return row.waterTriggered ? 'hit' : 'quiet'
 }
 
 /** 触发的是哪一侧水位（用于文案「已跌破 / 已涨破」）。 */

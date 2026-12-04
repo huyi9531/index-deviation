@@ -107,6 +107,9 @@ v1 一直在显示「现在有几个偏得厉害」，而实测任意一天有 4
 3. 每帧改窗口尺寸 + 重建 `Region` 会闪（微软文档：layered window 才 "without the flickering
    typical of complex window regions"）。
 
+**边缘抗锯齿**：外壳 / 阴影 / 描边 / chevron 都直接画在 `canvas` 上，`SmoothingMode = AntiAlias`；
+默认的 `None` 会让圆角变成硬台阶（三种形态都看得出来）。图层里的文字仍由 `Prep` 设 ClearType。
+
 代价是**命中测试要自己做**：窗口包围盒是 252×336 + 阴影留白，而看得见的可能只有 40×12。
 `WndProc` 对 `WM_NCHITTEST` 返回 `HTTRANSPARENT`，否则桌面右下角会多出一块看不见却吃点击的死区。
 
@@ -211,6 +214,7 @@ chevron 由 `FloatForm` 直接画。温度计只留给 exe 图标 —— 品牌�
 | 34 | 暗态 hover：小舌提亮 + chevron 变亮 | ✅（像素 21,23,24 → 31,32,34） |
 | 35 | 小舌圆角：12px 高 + 6px 圆角 = 圆头，不再退成直角 | ✅（`BuildPath` 短边等于直径也走弧线） |
 | 36 | 暗态阴影已去掉（贴边，不是浮起的牌子） | ✅（截图无投影） |
+| 37 | 三种形态的外缘抗锯齿（canvas `SmoothingMode = AntiAlias`） | ✅（6×/8× 核图：无硬台阶） |
 
 ⚠️ 的三项要真机操作（拔屏、全屏视频、切输入法打字），建议第一次正式使用时顺便走一遍。
 

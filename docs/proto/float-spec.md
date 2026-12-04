@@ -55,6 +55,7 @@ Windows 桌面常驻浮窗。**只反映状态，不做预测、不给建议。*
   两档，40px 的块上能看出台阶）。只改自绘的 `GraphicsPath` 不够 —— 角外的三角形会被
   `BackColor` 填成深色，看着仍是方的。同时要显式 `DWMWCP_DONOTROUND`，否则 Win11
   会再给右下那个直角磨一次圆
+- 外壳 / 阴影 / 描边 / chevron 的 canvas 开 `SmoothingMode.AntiAlias`；图层文字仍走 `Prep` 的 ClearType
 - 边框 1px `rgba(255,255,255,.075)`
 - 行高 26px；字号：名称 12、均价标签 10、数值 12（等宽 + `tabular-nums`）
 

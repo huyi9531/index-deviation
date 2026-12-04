@@ -325,6 +325,9 @@ namespace IndexFloat
 
             canvas = new Bitmap(winW, winH, PixelFormat.Format32bppArgb);
             cg = Graphics.FromImage(canvas);
+            // 外壳、阴影、描边、chevron 都直接画在 canvas 上；默认 SmoothingMode.None
+            // 会让圆角变成硬台阶（三种形态都看得出来）。图层里的文字另有 ClearType。
+            cg.SmoothingMode = SmoothingMode.AntiAlias;
 
             IntPtr screen = GetDC(IntPtr.Zero);
             hdcMem = CreateCompatibleDC(screen);

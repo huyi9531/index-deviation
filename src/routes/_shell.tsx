@@ -1,4 +1,4 @@
-import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
+import { Link, Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
 import { fmtDate, fmtDateTime, fmtPct } from '~/lib/format'
 import { INDICES, MARKET_LABEL, PROVIDER_COVERAGE } from '~/lib/indices/registry'
 import { getOverview } from '~/lib/indices/service'
@@ -12,6 +12,7 @@ export const Route = createFileRoute('/_shell')({
 
 function Shell() {
   const data = Route.useLoaderData()
+  const atHome = useRouterState({ select: (s) => s.location.pathname === '/' })
   const actionable = data.rows.filter((r) => r.waterTriggered).length
   const lastDate = data.rows.length ? Math.max(...data.rows.map((r) => r.date)) : 0
   const firstDate = data.rows.length ? Math.min(...data.rows.map((r) => r.date)) : 0
@@ -91,7 +92,7 @@ function Shell() {
       <div className="lg:flex lg:items-start">
         {/* 左栏：十个指数的常驻列表。有几个触到水位，从这里一眼看到。 */}
         <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
-          <TodayChip n={actionable} />
+          <TodayChip n={actionable} atHome={atHome} />
           <p className="mb-1.5 mt-[18px] px-3 text-micro uppercase tracking-[0.12em] text-muted">
             {INDICES.length} 个指数
           </p>
@@ -110,13 +111,7 @@ function Shell() {
 
         {/* 手机 / 窄屏：左栏压成一条可横滑的指数带。 */}
         <nav className="sticky top-[46px] z-20 flex h-12 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2.5 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <Link
-            to="/"
-            className="flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
-          >
-            <span className="text-small font-semibold">水位</span>
-            <span className="num text-lead font-semibold leading-none">{actionable}</span>
-          </Link>
+          <HomePill n={actionable} atHome={atHome} />
           {ordered.map((row) => (
             <Link
               key={row.id}
@@ -157,15 +152,40 @@ function Shell() {
   )
 }
 
-function TodayChip({ n }: { n: number }) {
-  return (
-    <Link
-      to="/"
-      className="flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left"
-    >
+function TodayChip({ n, atHome }: { n: number; atHome: boolean }) {
+  const cls = 'flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left'
+  const body = (
+    <>
       <span className="text-small font-semibold text-steel">水位</span>
       <span className="num text-kpi font-semibold leading-none text-steel">{n}</span>
       <span className="text-micro text-steel/80">个</span>
+    </>
+  )
+  // 首页上这个 chip 是状态，不是入口：`<a href="/">` 点了什么都不发生（指针变了、没跳转）。
+  return atHome ? (
+    <div className={cls}>{body}</div>
+  ) : (
+    <Link to="/" className={cls}>
+      {body}
+    </Link>
+  )
+}
+
+/** 手机横条上的首页入口：在首页时同样是状态而不是链接。 */
+function HomePill({ n, atHome }: { n: number; atHome: boolean }) {
+  const cls =
+    'flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel'
+  const body = (
+    <>
+      <span className="text-small font-semibold">水位</span>
+      <span className="num text-lead font-semibold leading-none">{n}</span>
+    </>
+  )
+  return atHome ? (
+    <div className={cls}>{body}</div>
+  ) : (
+    <Link to="/" className={cls}>
+      {body}
     </Link>
   )
 }

@@ -57,9 +57,9 @@ const TOC = [
   { id: 'm1', label: '01 定义' },
   { id: 'm2', label: '02 统计方法' },
   { id: 'm3', label: '03 关键结论' },
-  { id: 'm35', label: '03.5 对照' },
-  { id: 'm4', label: '04 数据' },
-  { id: 'm5', label: '05 局限' },
+  { id: 'm35', label: '04 对照' },
+  { id: 'm4', label: '05 数据' },
+  { id: 'm5', label: '06 局限' },
 ] as const
 
 function MethodPage() {
@@ -260,7 +260,7 @@ function MethodPage() {
       {/* 3.5 */}
       <Card id="m35" className="p-0">
         <SectionHead
-          label="03.5 对照"
+          label="04 对照"
           title="偏离度比「最近跌了多少」多知道什么"
           hint="偏离度是过去 N 天收盘价的确定性函数，所以它和「最近跌了多少」天然高度相关。那就把两者放在一起比。"
         />
@@ -323,7 +323,7 @@ function MethodPage() {
 
       {/* 4 */}
       <Card id="m4" className="p-0">
-        <SectionHead label="04 数据" title="数据来源与更新机制" />
+        <SectionHead label="05 数据" title="数据来源与更新机制" />
         <dl className="mt-5 grid gap-x-10 gap-y-4 text-body sm:grid-cols-2">
           {[
             [
@@ -375,7 +375,7 @@ function MethodPage() {
 
       {/* 5 */}
       <Card id="m5" className="p-0">
-        <SectionHead label="05 局限" title="这个看板不能做什么" />
+        <SectionHead label="06 局限" title="这个看板不能做什么" />
         <ul className="mt-5 space-y-3 text-body leading-relaxed text-muted">
           {[
             '只统计历史频率，不做预测。历史胜率高不等于这一次也会赢，统计上的 70% 意味着 10 次里仍有 3 次是亏的。',

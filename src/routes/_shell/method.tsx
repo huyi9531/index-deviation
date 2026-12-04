@@ -71,7 +71,7 @@ function MethodPage() {
             <a
               key={t.id}
               href={`#${t.id}`}
-              className="shrink-0 whitespace-nowrap border-b-2 border-transparent px-1.5 py-1 text-[11.5px] text-muted hover:text-ink lg:border-b-0 lg:border-l-2 lg:border-transparent lg:px-0 lg:pl-2.5 lg:py-1"
+              className="shrink-0 whitespace-nowrap border-b-2 border-transparent px-1.5 py-1 text-small text-muted hover:text-ink lg:border-b-0 lg:border-l-2 lg:border-transparent lg:px-0 lg:pl-2.5 lg:py-1"
             >
               {t.label}
             </a>
@@ -79,11 +79,11 @@ function MethodPage() {
         </nav>
 
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-[0.16em] text-faint">Method &amp; Data</p>
-          <h1 className="mt-2 text-[26px] font-semibold leading-tight tracking-[-0.02em]">
+          <p className="text-micro uppercase tracking-[0.16em] text-faint">Method &amp; Data</p>
+          <h1 className="mt-2 text-hero font-semibold leading-tight tracking-[-0.02em]">
             这个看板只做一件事
           </h1>
-          <p className="mt-2 max-w-[660px] text-[13.5px] leading-[1.8] text-ink-2">
+          <p className="mt-2 max-w-[660px] text-body leading-[1.8] text-ink-2">
             把「某个指数现在离它的中长期均线有多远」量化出来，然后用尽可能长的历史告诉你，
             处在这个距离上之后通常会发生什么。同一套逻辑服务每一个指数，页面结构与数字口径完全一致。
           </p>
@@ -93,7 +93,7 @@ function MethodPage() {
       <Card id="m1" className="p-0">
         <SectionHead label="01 定义" title="偏离度（乖离率）到底在量什么" />
         <div className="mt-5 grid gap-6 lg:grid-cols-[1.1fr_1fr]">
-          <div className="space-y-4 text-[13px] leading-relaxed text-ink-2">
+          <div className="space-y-4 text-body leading-relaxed text-ink-2">
             <p>
               均线是过去 N 天收盘价的平均值，可以理解成「市场最近 N 天的平均持仓成本」。
               价格像一个被弹簧拴在均线上的球：涨得太远会被拉回来，跌得太深也会弹回去。
@@ -102,7 +102,7 @@ function MethodPage() {
               「偏离度」量化的就是这根弹簧被拉长了多少 —— 学术上叫乖离率（BIAS）。
               本看板采用<strong className="font-medium text-ink">对数口径</strong>：
             </p>
-            <div className="num thin-scroll overflow-x-auto rounded-lg border border-line bg-surface-2 px-4 py-3 text-[13.5px] whitespace-nowrap text-ink">
+            <div className="num thin-scroll overflow-x-auto rounded-lg border border-line bg-surface-2 px-4 py-3 text-body whitespace-nowrap text-ink">
               <span className="font-semibold">偏离度</span> = 100 × ln( 收盘价 ÷ N 日均线 )
             </div>
             <p>
@@ -114,7 +114,7 @@ function MethodPage() {
           </div>
           <div className="rounded-lg border border-line bg-surface-2 p-5">
             <p className="label-xs">为什么是 60 日 / 200 日</p>
-            <ul className="mt-3 space-y-3 text-[12.5px] leading-relaxed text-muted">
+            <ul className="mt-3 space-y-3 text-body leading-relaxed text-muted">
               <li>
                 <span className="font-medium text-ink-2">60 日 ≈ 一个季度</span>
                 —— 反映中期情绪偏离，波动快，给的信号多但噪音也大。
@@ -140,7 +140,7 @@ function MethodPage() {
           hint="全部指标都基于同一份日线收盘价序列，不使用任何拟合、模型或预测。"
         />
         <div className="mt-5 overflow-hidden rounded-lg border border-line">
-          <table className="w-full border-collapse text-[12.5px]">
+          <table className="w-full border-collapse text-body">
             <tbody>
               {[
                 [
@@ -248,8 +248,8 @@ function MethodPage() {
           ].map((c) => (
             <div key={c.title} className="rounded-lg border border-line bg-surface-2 p-5">
               <Tag tone={c.tone}>{c.tag}</Tag>
-              <h3 className="mt-3 text-[13px] font-semibold text-ink">{c.title}</h3>
-              <p className="mt-2 text-[12px] leading-relaxed text-muted">
+              <h3 className="mt-3 text-body font-semibold text-ink">{c.title}</h3>
+              <p className="mt-2 text-small leading-relaxed text-muted">
                 <RichText text={c.body} />
               </p>
             </div>
@@ -264,11 +264,11 @@ function MethodPage() {
           title="偏离度比「最近跌了多少」多知道什么"
           hint="偏离度是过去 N 天收盘价的确定性函数，所以它和「最近跌了多少」天然高度相关。那就把两者放在一起比。"
         />
-        <p className="mt-5 text-[13px] leading-relaxed text-ink-2">
+        <p className="mt-5 text-body leading-relaxed text-ink-2">
           <RichText text="做法：对每个指数，取它**标定的 60 日水位**信号，再找一个**独立信号数与之尽量相等**的「近 60 日跌幅 ≤ t」信号，两者比同一个东西 —— 60 日胜率相对常态基线的超额（交易日加权）。如果两者差不多，说明「乖离率」只是「最近跌了多少」的重包装。" />
         </p>
         <div className="thin-scroll mt-4 overflow-x-auto rounded-lg border border-line">
-          <table className="w-full min-w-[560px] border-collapse text-[12.5px]">
+          <table className="w-full min-w-[560px] border-collapse text-body">
             <thead>
               <tr className="border-b border-line bg-surface-2 text-left">
                 <th className="px-4 py-2.5 font-medium text-faint">指数</th>
@@ -308,7 +308,7 @@ function MethodPage() {
             </tbody>
           </table>
         </div>
-        <div className="mt-4 space-y-2 text-[12px] leading-relaxed text-muted">
+        <div className="mt-4 space-y-2 text-small leading-relaxed text-muted">
           <p>
             <RichText text="结论：10 个指数里 7 个偏离度更好（平均多 +2.3pp），但**另外 3 个几乎没差别甚至更差**（纳斯达克100 −2.1pp、沪深300 −0.1pp、中证A500 −0.2pp）—— 在那些指数上，「乖离率」确实只是「最近跌了多少」的重包装。这是同一套数据算出来的，不是主观判断。" />
           </p>
@@ -324,7 +324,7 @@ function MethodPage() {
       {/* 4 */}
       <Card id="m4" className="p-0">
         <SectionHead label="04 数据" title="数据来源与更新机制" />
-        <dl className="mt-5 grid gap-x-10 gap-y-4 text-[12.5px] sm:grid-cols-2">
+        <dl className="mt-5 grid gap-x-10 gap-y-4 text-body sm:grid-cols-2">
           {[
             [
               '数据源',
@@ -376,7 +376,7 @@ function MethodPage() {
       {/* 5 */}
       <Card id="m5" className="p-0">
         <SectionHead label="05 局限" title="这个看板不能做什么" />
-        <ul className="mt-5 space-y-3 text-[12.5px] leading-relaxed text-muted">
+        <ul className="mt-5 space-y-3 text-body leading-relaxed text-muted">
           {[
             '只统计历史频率，不做预测。历史胜率高不等于这一次也会赢，统计上的 70% 意味着 10 次里仍有 3 次是亏的。',
             '偏离度不识别基本面变化。2000 年与 2008 年的深度偏离，最终是靠长达数年的下跌与横盘才收敛，过程中「历史胜率」会持续给错信号。',
@@ -390,7 +390,7 @@ function MethodPage() {
           ))}
         </ul>
         <Divider className="my-5" />
-        <p className="text-[12px] text-faint">
+        <p className="text-small text-faint">
           本看板为研究与教学用途，所有内容不构成任何投资建议。
         </p>
       </Card>

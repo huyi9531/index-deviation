@@ -164,25 +164,25 @@ function DetailPage() {
     <div className="w-full max-w-[1120px] px-4 pb-8 pt-[18px] sm:px-10 sm:pb-10 sm:pt-6">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-[0.13em] text-faint">指数详情</p>
+          <p className="text-micro uppercase tracking-[0.13em] text-faint">指数详情</p>
           <h1 className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <span className="text-[24px] font-semibold leading-tight tracking-[-0.025em] sm:text-[29px]">
+            <span className="text-[24px] font-semibold leading-tight tracking-[-0.025em] sm:text-hero">
               {d.meta.name}
             </span>
-            <span className="num text-[11px] font-normal text-faint">
+            <span className="num text-small font-normal text-faint">
               {def.ticker} · {def.enName}
             </span>
-            <span className="rounded-[3px] border border-line px-1.5 py-0 text-[10px] text-muted">
+            <span className="rounded-[3px] border border-line px-1.5 py-0 text-micro text-muted">
               {MARKET_LABEL[def.market]}
             </span>
             {d.meta.backfillDays > 250 ? (
-              <span className="rounded-[3px] bg-amber-soft px-1.5 py-0 text-[10px] font-medium text-amber">
+              <span className="rounded-[3px] bg-amber-soft px-1.5 py-0 text-micro font-medium text-amber">
                 含回溯段
               </span>
             ) : null}
           </h1>
         </div>
-        <div className="flex items-center gap-4 text-[11.5px] text-muted">
+        <div className="flex items-center gap-4 text-small text-muted">
           <Link
             to="/stats/$indexId"
             params={{ indexId }}
@@ -192,8 +192,8 @@ function DetailPage() {
             历史证据 →
           </Link>
           <ChartLink indexId={def.id} />
-          <span className="num text-[12px] text-ink">
-            <span className="mr-0.5 text-[10px] text-faint">{currencySymbol(d.meta.currency)}</span>
+          <span className="num text-small text-ink">
+            <span className="mr-0.5 text-micro text-faint">{currencySymbol(d.meta.currency)}</span>
             {fmtPoint(status.close, status.close < 100 ? 2 : 0)}
           </span>
         </div>
@@ -203,7 +203,7 @@ function DetailPage() {
         {status.waterTriggered && hit ? (
           <span
             data-water-trigger={grade}
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-semibold ${
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-micro font-semibold ${
               weak ? 'bg-amber-soft text-amber' : 'bg-steel-soft text-steel'
             }`}
           >
@@ -211,7 +211,7 @@ function DetailPage() {
             {weak ? '证据薄弱' : '值得关注'}
           </span>
         ) : null}
-        <h2 className="text-[15px] font-semibold tracking-[-0.01em] sm:text-[17px]">
+        <h2 className="text-lead font-semibold tracking-[-0.01em] sm:text-title">
           {status.waterTriggered
             ? `已进入${hitLabels.length > 0 ? ` ${hitLabels.join(' 与 ')}` : ''}水位${upSide ? '（偏高）' : ''}`
             : noLevel
@@ -220,8 +220,8 @@ function DetailPage() {
                 ? '未进入水位 · 只有上涨侧水位'
                 : `未进入水位 · 距 ${sideLabel} 日 ${level === null ? '—' : `${fmtLevel(level)}%`} 还需跌 ${Math.abs(move ?? 0).toFixed(1)}%`}
         </h2>
-        {gradeText ? <span className="text-[11px] text-muted">证据：{gradeText}</span> : null}
-        <span className="text-[10.5px] text-faint sm:ml-auto">
+        {gradeText ? <span className="text-small text-muted">证据：{gradeText}</span> : null}
+        <span className="text-micro text-faint sm:ml-auto">
           <span className="num">{fmtDateTime(d.meta.fetchedAt)}</span> · {d.meta.provider}
           {d.meta.source === 'live' ? '' : d.meta.source === 'cached' ? ' · 缓存' : ' · 快照'}
         </span>
@@ -230,7 +230,7 @@ function DetailPage() {
       <div className="mt-4">
         <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
           <div>
-            <h2 className="text-[16px] font-semibold tracking-[-0.01em]">对数偏离度</h2>
+            <h2 className="text-title font-semibold tracking-[-0.01em]">对数偏离度</h2>
           </div>
           <Segmented<RangeId>
             compact
@@ -366,7 +366,7 @@ function DetailPage() {
         />
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-wash px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-2">
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-wash px-3.5 py-2.5 text-small leading-relaxed text-ink-2">
         <span>
           <b className="font-semibold">水位成立 ≠ 今天必涨。</b>
           {' '}两个口径都在证据页。
@@ -375,14 +375,14 @@ function DetailPage() {
           to="/stats/$indexId"
           params={{ indexId }}
           search={{ era, ma: evidenceMa, horizon: 20 }}
-          className="text-[11.5px] font-semibold text-steel hover:underline sm:ml-auto"
+          className="text-small font-semibold text-steel hover:underline sm:ml-auto"
         >
           看证据 →
         </Link>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-[10px] uppercase tracking-[0.1em] text-faint">时代</span>
+        <span className="text-micro uppercase tracking-[0.1em] text-faint">时代</span>
         <Segmented<EraId>
           compact
           options={eras.map((e) => ({ id: e.id, label: e.label, hint: e.note }))}
@@ -396,14 +396,14 @@ function DetailPage() {
           }
         />
         {Number.isFinite(world60) ? (
-          <span className="text-[10.5px] text-faint">
+          <span className="text-micro text-faint">
             常态 60 日 {fmtProb(world60)}
           </span>
         ) : null}
       </div>
 
       {d.meta.backfillDays > 250 ? (
-        <p className="mt-4 border-t border-line pt-3 text-[11px] leading-relaxed text-muted">
+        <p className="mt-4 border-t border-line pt-3 text-small leading-relaxed text-muted">
           <span className="font-medium text-amber">含回溯段：</span>
           该指数于 <span className="num">{fmtDate(d.meta.liveSince)}</span> 才正式发布，但数据源按基日回溯算到了{' '}
           <span className="num">{fmtDate(d.meta.rawFirstDate)}</span>，即约{' '}
@@ -433,11 +433,11 @@ function Metric({
     tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : accent ? 'text-steel' : 'text-ink'
   return (
     <div {...rest}>
-      <p className="text-[10px] uppercase tracking-[0.06em] text-faint">{label}</p>
-      <p className={`num mt-1 text-[20px] font-medium leading-[1.2] tracking-[-0.02em] sm:text-[22px] ${color}`}>
+      <p className="text-micro uppercase tracking-[0.06em] text-faint">{label}</p>
+      <p className={`num mt-1 text-kpi font-medium tracking-[-0.02em] ${color}`}>
         {value}
       </p>
-      <p className="mt-1 text-[10.5px] leading-[1.5] text-muted">{sub}</p>
+      <p className="mt-1 text-micro leading-[1.5] text-muted">{sub}</p>
     </div>
   )
 }

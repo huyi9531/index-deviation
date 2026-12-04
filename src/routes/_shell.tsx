@@ -54,16 +54,16 @@ function Shell() {
               </svg>
             </span>
             <span className="flex flex-col leading-[1.15]">
-              <b className="whitespace-nowrap text-[12px] font-semibold tracking-[-0.01em] lg:text-[13px]">
+              <b className="whitespace-nowrap text-small font-semibold tracking-[-0.01em] lg:text-body">
                 指数偏离度监控
               </b>
-              <span className="hidden text-[8px] uppercase tracking-[0.17em] text-faint lg:block">
+              <span className="hidden text-micro uppercase tracking-[0.17em] text-faint lg:block">
                 Deviation Monitor
               </span>
             </span>
           </Link>
 
-          <p className="hidden items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted lg:flex">
+          <p className="hidden items-center gap-1.5 whitespace-nowrap text-small text-muted lg:flex">
             <span
               aria-hidden="true"
               className={`h-[5px] w-[5px] shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`}
@@ -76,7 +76,7 @@ function Shell() {
             </span>
           </p>
 
-          <div className="ml-auto flex items-center gap-3 text-[11.5px] text-muted lg:gap-4 lg:text-[12px]">
+          <div className="ml-auto flex items-center gap-3 text-small text-muted lg:gap-4 lg:text-small">
             <Link to="/method" className="whitespace-nowrap hover:text-ink">
               方法与数据
             </Link>
@@ -92,17 +92,17 @@ function Shell() {
         {/* 左栏：十个指数的常驻列表。有几个触到水位，从这里一眼看到。 */}
         <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
           <TodayChip n={actionable} />
-          <p className="mb-1.5 mt-[18px] px-3 text-[9.5px] uppercase tracking-[0.12em] text-faint">
+          <p className="mb-1.5 mt-[18px] px-3 text-micro uppercase tracking-[0.12em] text-faint">
             {INDICES.length} 个指数
           </p>
           {ordered.map((row) => (
             <RailRow key={row.id} row={row} />
           ))}
           <div className="mt-4 flex items-center gap-2 border-t border-line px-2.5 pt-3">
-            <Link to="/method" className="text-[11.5px] text-muted hover:text-ink">
+            <Link to="/method" className="text-small text-muted hover:text-ink">
               方法与数据
             </Link>
-            <span className="num ml-auto text-[10px] text-faint">
+            <span className="num ml-auto text-micro text-faint">
               {lastDate ? `${String(lastDate).slice(4, 6)}-${String(lastDate).slice(6, 8)}` : '—'}
             </span>
           </div>
@@ -114,8 +114,8 @@ function Shell() {
             to="/"
             className="flex shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
           >
-            <span className="text-[11px] font-semibold">水位</span>
-            <span className="num text-[15px] font-semibold leading-none">{actionable}</span>
+            <span className="text-small font-semibold">水位</span>
+            <span className="num text-lead font-semibold leading-none">{actionable}</span>
           </Link>
           {ordered.map((row) => (
             <Link
@@ -123,7 +123,7 @@ function Shell() {
               to="/i/$indexId"
               params={{ indexId: row.id }}
               activeProps={{ className: 'bg-wash text-ink' }}
-              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-2"
+              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-small text-ink-2"
             >
               {row.name}
               <StatusDot status={railStatus(row)} />
@@ -133,7 +133,7 @@ function Shell() {
 
         <main className="min-w-0 flex-1">
           <Outlet />
-          <footer className="w-full max-w-[1120px] px-4 pb-10 pt-6 text-[10.5px] leading-relaxed text-faint sm:px-10">
+          <footer className="w-full max-w-[1120px] px-4 pb-10 pt-6 text-micro leading-relaxed text-faint sm:px-10">
             <p>
               数据来源：{PROVIDER_COVERAGE}。偏离度 = 100 × ln(收盘 ÷ 均线)；
               水位为逐指数标定的历史门槛，非预测。
@@ -163,9 +163,9 @@ function TodayChip({ n }: { n: number }) {
       to="/"
       className="flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left"
     >
-      <span className="text-[12px] font-semibold text-steel">水位</span>
-      <span className="num text-[22px] font-semibold leading-none text-steel">{n}</span>
-      <span className="text-[10.5px] text-steel/80">个</span>
+      <span className="text-small font-semibold text-steel">水位</span>
+      <span className="num text-kpi font-semibold leading-none text-steel">{n}</span>
+      <span className="text-micro text-steel/80">个</span>
     </Link>
   )
 }
@@ -181,10 +181,10 @@ function RailRow({ row }: { row: OverviewRow }) {
       activeProps={{ className: 'bg-wash text-ink shadow-[inset_2px_0_0_var(--color-steel)]' }}
       className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-ink-2 hover:bg-wash"
     >
-      <span className="min-w-0 flex-1 truncate text-[12.5px]">{row.name}</span>
-      <span className="num shrink-0 text-[10.5px] text-muted">{fmtPct(dev.value)}</span>
+      <span className="min-w-0 flex-1 truncate text-body">{row.name}</span>
+      <span className="num shrink-0 text-micro text-muted">{fmtPct(dev.value)}</span>
       <span
-        className="shrink-0 text-[8.5px] text-faint"
+        className="shrink-0 text-micro text-faint"
         title={dev.key === 'dev60' ? '60 日偏离度' : '200 日偏离度'}
       >
         {dev.key === 'dev60' ? '60' : '200'}

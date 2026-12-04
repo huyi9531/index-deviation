@@ -44,10 +44,10 @@ function TodayPage() {
 
   return (
     <div className="w-full max-w-[1020px] px-4 pb-7 pt-[18px] sm:px-10 sm:pb-9 sm:pt-[30px]">
-      <p className="text-[10px] uppercase tracking-[0.13em] text-faint">
+      <p className="text-micro uppercase tracking-[0.13em] text-faint">
         今天 · <span className="num">{fmtDate(date)}</span>
       </p>
-      <h1 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.025em] sm:text-[31px]">
+      <h1 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.025em] sm:text-hero">
         {hit.length > 0 ? (
           <>
             <span className="num text-steel">{hit.length}</span> 个指数触到标定水位
@@ -56,7 +56,7 @@ function TodayPage() {
           '现在没有指数触到标定水位'
         )}
       </h1>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-muted sm:text-[13.5px]">
+      <p className="mt-1.5 text-small leading-relaxed text-muted sm:text-body">
         {hit.length > 0 ? (
           <>
             {worth > 0 ? (
@@ -73,7 +73,7 @@ function TodayPage() {
       </p>
 
       {nonLive.length > 0 ? (
-        <div className="mt-4 flex items-start gap-2 rounded-md border border-[#ead9c4] bg-[#fbf3e8] px-3 py-2 text-[11.5px] leading-relaxed text-amber">
+        <div className="mt-4 flex items-start gap-2 rounded-md border border-[#ead9c4] bg-[#fbf3e8] px-3 py-2 text-small leading-relaxed text-amber">
           <span aria-hidden="true" className="mt-[1px]">
             ◐
           </span>
@@ -93,7 +93,7 @@ function TodayPage() {
       {hit.length > 0 ? (
         <>
           <div className="mt-[26px] border-t border-line">
-            <div className="flex items-baseline gap-2.5 pt-3.5 text-[10.5px] uppercase tracking-[0.08em] text-faint">
+            <div className="flex items-baseline gap-2.5 pt-3.5 text-micro uppercase tracking-[0.08em] text-faint">
               <span>已到标定水位</span>
             </div>
             {hit.map((row) => (
@@ -103,7 +103,7 @@ function TodayPage() {
 
           {near.length > 0 ? (
             <div className="mt-[22px]">
-              <div className="flex items-baseline gap-2.5 text-[10.5px] uppercase tracking-[0.08em] text-faint">
+              <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-faint">
                 <span>还没进入，但最近</span>
                 <span className="ml-auto normal-case tracking-normal">还需跌</span>
               </div>
@@ -117,7 +117,7 @@ function TodayPage() {
         </>
       ) : (
         <div className="mt-6 border-t border-line pt-6">
-          <p className="max-w-[560px] text-[13px] leading-relaxed text-muted">
+          <p className="max-w-[560px] text-body leading-relaxed text-muted">
             这不等于「没事」，只是没有到标定线。下面是最近的 3 个；全部 10 个仍在左栏。
           </p>
           <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2">
@@ -128,11 +128,11 @@ function TodayPage() {
                   key={row.id}
                   to="/i/$indexId"
                   params={{ indexId: row.id }}
-                  className="border-b border-line pb-0.5 text-[12px] text-ink-2 hover:text-ink"
+                  className="border-b border-line pb-0.5 text-small text-ink-2 hover:text-ink"
                 >
                   {row.name}
                   {n ? (
-                    <span className="ml-2 text-[10.5px] text-faint">还需跌</span>
+                    <span className="ml-2 text-micro text-faint">还需跌</span>
                   ) : null}
                   {n ? <span className="num ml-1 text-muted">{n.gapPct.toFixed(1)}%</span> : null}
                 </Link>
@@ -142,7 +142,7 @@ function TodayPage() {
         </div>
       )}
 
-      <p className="mt-8 border-t border-line pt-3.5 text-[10.5px] leading-relaxed text-faint">
+      <p className="mt-8 border-t border-line pt-3.5 text-micro leading-relaxed text-faint">
         水位成立 ≠ 今天必涨。证据级别在详情页。
         <Link to="/method" className="ml-1 text-muted underline decoration-line hover:text-ink">
           怎么看这些数
@@ -176,7 +176,7 @@ function TriggerRow({ row }: { row: OverviewRow }) {
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line px-0.5 py-3 hover:bg-wash sm:grid-cols-[minmax(190px,1.1fr)_minmax(250px,1.35fr)_110px_14px] sm:py-[13px]"
     >
       <span className="min-w-0">
-        <b className="text-[13px] font-semibold tracking-[-0.01em] sm:text-[14px]">{row.name}</b>
+        <b className="text-body font-semibold tracking-[-0.01em] sm:text-lead">{row.name}</b>
       </span>
 
       <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 sm:col-span-1">
@@ -191,7 +191,7 @@ function TriggerRow({ row }: { row: OverviewRow }) {
         >
           <Token tone={weak ? 'weak' : 'ok'}>{weak ? '证据薄弱' : '值得关注'}</Token>
         </span>
-        <span className="truncate text-[11.5px] text-muted">
+        <span className="truncate text-small text-muted">
           {level !== null ? (
             <>
               已{side === 'up' ? '涨破' : '跌破'} {sideLabel} 日水位{' '}
@@ -202,20 +202,20 @@ function TriggerRow({ row }: { row: OverviewRow }) {
           )}
         </span>
         {row.source !== 'live' ? (
-          <span className="rounded bg-surface-2 px-1 py-0 text-[9.5px] font-medium text-amber">
+          <span className="rounded bg-surface-2 px-1 py-0 text-micro font-medium text-amber">
             {sourceTag(row)}
           </span>
         ) : null}
       </span>
 
       <span className="col-start-2 row-start-1 text-right sm:col-start-3">
-        <span className="num block text-[13px] font-medium text-ink sm:text-[15px]">
+        <span className="num block text-body font-medium text-ink sm:text-lead">
           {fmtPct(dev)}
         </span>
-        <span className="block text-[9.5px] text-faint">当前 · {sideLabel} 日</span>
+        <span className="block text-micro text-faint">当前 · {sideLabel} 日</span>
       </span>
 
-      <span aria-hidden="true" className="hidden text-right text-[18px] text-faint sm:block">
+      <span aria-hidden="true" className="hidden text-right text-kpi text-faint sm:block">
         ›
       </span>
     </Link>
@@ -235,18 +235,17 @@ function NearRow({ row }: { row: OverviewRow }) {
       data-near-gap={n.gapPct.toFixed(2)}
       className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line px-0.5 py-2 text-ink-2 hover:bg-wash sm:grid-cols-[1fr_190px_84px_14px] sm:py-[9px]"
     >
-      <span className="text-[12.5px]">{row.name}</span>
-      <span className="text-[10.5px] text-muted sm:text-[11px]">
+      <span className="text-body">{row.name}</span>
+      <span className="text-micro text-muted sm:text-small">
         距 {sideLabel} 日水位 <span className="num">{fmtLevel(n.level)}%</span>
         {row.source !== 'live' ? (
-          <span className="ml-1.5 text-[9.5px] font-medium text-amber">{sourceTag(row)}</span>
+          <span className="ml-1.5 text-micro font-medium text-amber">{sourceTag(row)}</span>
         ) : null}
       </span>
       <span className="col-start-2 row-start-1 text-right sm:col-start-3">
-        <span className="num text-[12px] text-ink">{n.gapPct.toFixed(1)}</span>
-        <span className="ml-0.5 text-[9px] text-faint">%</span>
+        <span className="num text-small text-ink">{n.gapPct.toFixed(1)}%</span>
       </span>
-      <span aria-hidden="true" className="hidden text-right text-[16px] text-faint sm:block">
+      <span aria-hidden="true" className="hidden text-right text-title text-faint sm:block">
         ›
       </span>
     </Link>

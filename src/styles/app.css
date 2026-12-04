@@ -8,6 +8,24 @@
     ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo,
     Consolas, monospace;
 
+  /* 字号档位：**全站只用这七档**。2026-12 之前实测一页有 17 种字号（8 → 31px），
+     没有层级、只有局部手调；.smoke/a11y-text.mjs 现在把「每页 distinct > 8」当作失败。
+     新增页面时从这七档里选，不要再写 text-[13.5px] 这类一次性值。 */
+  --text-micro: 11px;
+  --text-micro--line-height: 1.5;
+  --text-small: 12.5px;
+  --text-small--line-height: 1.55;
+  --text-body: 13.5px;
+  --text-body--line-height: 1.6;
+  --text-lead: 15.5px;
+  --text-lead--line-height: 1.45;
+  --text-title: 18px;
+  --text-title--line-height: 1.35;
+  --text-kpi: 22px;
+  --text-kpi--line-height: 1.2;
+  --text-hero: 30px;
+  --text-hero--line-height: 1.2;
+
   /* 纸面：暖白、安静。面板靠 1px 发丝线定界，不用投影堆层次。
      这是产品原型 v1 的底色：暖纸 + 墨 + 钢蓝 + 琥珀。 */
   --color-canvas: #f7f4ee;
@@ -41,7 +59,9 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 14px;
+    /* 正文默认字号走档位表，不另写一个 14px —— 否则「8 档」的门禁会把
+       一个隐形的第 8 档算进去。 */
+    font-size: var(--text-body);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -68,7 +88,7 @@
 }
 
 @utility label-xs {
-  font-size: 11.5px;
+  font-size: var(--text-micro);
   line-height: 1.2;
   letter-spacing: 0.07em;
   text-transform: uppercase;

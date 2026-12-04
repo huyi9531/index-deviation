@@ -41,7 +41,7 @@ export function Token({
   return (
     <span
       {...rest}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-[10.5px] font-semibold leading-[1.5] ${map[tone]} ${rest.className ?? ''}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-micro font-semibold leading-[1.5] ${map[tone]} ${rest.className ?? ''}`}
     >
       <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
       {children}
@@ -68,117 +68,16 @@ export function SectionHead({
     >
       <div className="min-w-0">
         {label ? <p className="label-xs">{label}</p> : null}
-        <h2 className="mt-1.5 text-[16.5px] font-semibold tracking-[-0.01em] text-ink">
+        <h2 className="mt-1.5 text-title font-semibold tracking-[-0.01em] text-ink">
           {title}
         </h2>
         {hint ? (
-          <p className="mt-1.5 max-w-[62ch] text-[13px] leading-relaxed text-muted">
+          <p className="mt-1.5 max-w-[62ch] text-body leading-relaxed text-muted">
             {hint}
           </p>
         ) : null}
       </div>
       {right ? <div className="shrink-0">{right}</div> : null}
-    </div>
-  )
-}
-
-/**
- * 分位刻度尺：把 0~1 的历史分位画成一条仪表轨道。
- * 冷端（便宜）偏钢蓝，热端（贵）偏红，中间是无色纸面；
- * 游标颜色跟随所属区间。SSR 直出、零 JS。
- */
-export function Gauge({
-  pct,
-  tone = 'neutral',
-  className = '',
-}: {
-  pct: number
-  tone?: SignalTone
-  className?: string
-}) {
-  const clamped = Number.isFinite(pct) ? Math.max(0, Math.min(1, pct)) : 0.5
-  const dotColor =
-    tone === 'cold' || tone === 'cool'
-      ? '#1f5096'
-      : tone === 'warm' || tone === 'hot'
-        ? '#c0392b'
-        : '#999da3'
-  return (
-    <span
-      className={`relative block h-[5px] w-full max-w-[150px] rounded-full ${className}`}
-      style={{
-        background:
-          'linear-gradient(90deg, #d3e1f3 0%, #ebecea 30%, #ebecea 70%, #f4dfD7 100%)',
-      }}
-      aria-hidden="true"
-    >
-      <span
-        className="absolute top-1/2 h-[11px] w-[11px] -translate-y-1/2 rounded-full border-2 bg-surface"
-        style={{
-          left: `calc(${(clamped * 100).toFixed(1)}% - 5.5px)`,
-          borderColor: dotColor,
-          boxShadow: '0 1px 2px rgba(21,23,26,0.12)',
-        }}
-      />
-    </span>
-  )
-}
-
-/** 一格一值：一个标签 + 一个数字，不堆叠第二指标 */
-export function Metric({
-  label,
-  value,
-  unit,
-  sub,
-  tone = 'neutral',
-  size = 'md',
-  hint,
-  gauge,
-}: {
-  label: ReactNode
-  value: ReactNode
-  unit?: string
-  sub?: ReactNode
-  tone?: 'neutral' | 'up' | 'down' | 'amber' | 'steel'
-  size?: 'sm' | 'md' | 'lg' | 'xl'
-  hint?: string
-  /** 可选的历史分位刻度尺（0~1），仅在明确有分位含义时使用 */
-  gauge?: { pct: number; tone?: SignalTone }
-}) {
-  const toneClass =
-    tone === 'up'
-      ? 'text-up'
-      : tone === 'down'
-        ? 'text-down'
-        : tone === 'amber'
-          ? 'text-amber'
-          : tone === 'steel'
-            ? 'text-steel'
-            : 'text-ink'
-  const sizeClass =
-    size === 'xl'
-      ? 'text-[44px] leading-none'
-      : size === 'lg'
-        ? 'text-[32px] leading-none'
-        : size === 'sm'
-          ? 'text-[18px] leading-none'
-          : 'text-[24px] leading-none'
-
-  return (
-    <div className="min-w-0" title={hint}>
-      <p className="label-xs truncate">{label}</p>
-      <p className={`num mt-2.5 font-semibold tracking-[-0.015em] ${sizeClass} ${toneClass}`}>
-        {value}
-        {unit ? (
-          <span className="ml-0.5 text-[0.5em] font-medium text-faint">
-            {unit}
-          </span>
-        ) : null}
-      </p>
-      {gauge ? <Gauge pct={gauge.pct} tone={gauge.tone} className="mt-3" /> : null}
-      {sub ? (
-        <p className="mt-2 text-[12px] leading-snug text-muted">{sub}</p>
-      ) : null}
     </div>
   )
 }
@@ -216,7 +115,7 @@ export function Segmented<T extends string>({
             title={o.hint}
             onClick={() => onChange(o.id)}
             className={`rounded transition-colors ${
-              compact ? 'px-2 py-1 text-[10.5px]' : 'px-3 py-1.5 text-[12px]'
+              compact ? 'px-2 py-1 text-micro' : 'px-3 py-1.5 text-small'
             } ${
               active
                 ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(23,24,26,0.06)]'
@@ -249,7 +148,7 @@ export function Tag({
   }
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[3px] border px-1.5 py-0 text-[10.5px] font-medium ${map[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[3px] border px-1.5 py-0 text-micro font-medium ${map[tone]}`}
     >
       {children}
     </span>
@@ -281,7 +180,7 @@ export function HScroll({ children }: { children: ReactNode }) {
       </div>
       <p
         aria-hidden
-        className={`mt-2 text-[11px] text-faint transition-opacity ${
+        className={`mt-2 text-small text-faint transition-opacity ${
           scrollable ? 'opacity-100' : 'opacity-0'
         }`}
       >
@@ -352,8 +251,8 @@ export function SignalBanner({
       <div className="flex min-w-0 items-start gap-3">
         <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${s.dot}`} />
         <div className="min-w-0">
-          <p className={`text-[15px] font-semibold ${s.text}`}>{title}</p>
-          <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{desc}</p>
+          <p className={`text-lead font-semibold ${s.text}`}>{title}</p>
+          <p className="mt-1 text-body leading-relaxed text-muted">{desc}</p>
         </div>
       </div>
       {right ? <div className="shrink-0">{right}</div> : null}
@@ -385,7 +284,7 @@ export function ProbBar({
           style={{ width: `${pct * 100}%` }}
         />
       </span>
-      <span className="num text-[13px] font-medium text-ink">
+      <span className="num text-body font-medium text-ink">
         {(pct * 100).toFixed(1)}%
       </span>
     </span>
@@ -429,10 +328,10 @@ export function ChartLink({
       rel="noopener noreferrer"
       title={`${def.name} · ${CHART_SITE}（新标签打开）`}
       aria-label={`${def.name} 走势（${CHART_SITE}，新标签打开）`}
-      className={`inline-flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1 text-small font-medium text-muted transition-colors hover:text-ink ${className}`}
     >
       {label}
-      <span aria-hidden="true" className="text-[9.5px] leading-none opacity-70">
+      <span aria-hidden="true" className="text-micro leading-none opacity-70">
         ↗
       </span>
     </a>

@@ -24,10 +24,10 @@ export function ExtremesTable({
 }) {
   return (
     <Card className="p-6">
-      <h3 className="text-[14px] font-semibold text-ink">{title}</h3>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-muted">{hint}</p>
+      <h3 className="text-lead font-semibold text-ink">{title}</h3>
+      <p className="mt-1.5 text-small leading-relaxed text-muted">{hint}</p>
       <div className="thin-scroll mt-4 overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse text-[12.5px]">
+        <table className="w-full min-w-[560px] border-collapse text-body">
           <thead>
             <tr className="border-b border-line text-left">
               <th className="py-2.5 pr-3 font-medium text-faint">日期</th>
@@ -63,7 +63,7 @@ export function ExtremesTable({
           </tbody>
         </table>
       </div>
-      <p className="mt-4 text-[11.5px] leading-relaxed text-faint">
+      <p className="mt-4 text-small leading-relaxed text-faint">
         {mode === 'low'
           ? '极值之间至少间隔 60 个交易日，避免同一次下跌被重复计入。「回到均线」指偏离度回到 ±1% 以内所需交易日。'
           : '长期向上的指数，横盘等均线追上来也算复归。'}

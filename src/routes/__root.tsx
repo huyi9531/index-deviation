@@ -64,12 +64,12 @@ function RootError({ error }: ErrorComponentProps) {
     <div className="mx-auto max-w-[720px] px-5 py-24">
       <p className="label-xs">出错了</p>
       <h1 className="mt-2 text-xl font-semibold">页面无法加载</h1>
-      <pre className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface p-4 text-[12px] text-ink-2">
+      <pre className="mt-4 overflow-x-auto rounded-lg border border-line bg-surface p-4 text-small text-ink-2">
         {message}
       </pre>
       <Link
         to="/"
-        className="mt-6 inline-block rounded-md bg-ink px-4 py-2 text-[13px] text-white"
+        className="mt-6 inline-block rounded-md bg-ink px-4 py-2 text-body text-white"
       >
         回到总览
       </Link>
@@ -84,7 +84,7 @@ function NotFound() {
       <h1 className="mt-2 text-xl font-semibold">这里没有页面</h1>
       <Link
         to="/"
-        className="mt-6 inline-block rounded-md bg-ink px-4 py-2 text-[13px] text-white"
+        className="mt-6 inline-block rounded-md bg-ink px-4 py-2 text-body text-white"
       >
         回到总览
       </Link>

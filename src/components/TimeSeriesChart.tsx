@@ -120,7 +120,8 @@ export function TimeSeriesChart({
   const pad = { l: narrow ? 40 : 56, r: 12, t: 18, b: 26 }
   const innerW = width - pad.l - pad.r
   const innerH = H - pad.t - pad.b
-  const fontSize = narrow ? 10.5 : 11.5
+  // 轴标签也走档位表里的 micro（11px），不另开 10.5 / 11.5 两档
+  const fontSize = 11
 
   const { yMin, yMax, transform } = useMemo(() => {
     const all: number[] = []
@@ -236,7 +237,7 @@ export function TimeSeriesChart({
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted">
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-small text-muted">
         {series.map((s) => (
           <span key={s.key} className="inline-flex items-center gap-1.5">
             <span
@@ -450,7 +451,7 @@ export function TimeSeriesChart({
             className="pointer-events-none absolute top-1 z-10 -translate-x-1/2 rounded-md bg-ink px-3 py-2 text-white shadow-[0_6px_20px_rgba(21,23,26,0.18)]"
             style={{ left: `${clampLeft}%` }}
           >
-            <p className="num text-[10.5px] font-medium text-white/60">{fmtDateFull(dates[active])}</p>
+            <p className="num text-micro font-medium text-white/60">{fmtDateFull(dates[active])}</p>
             <div className="mt-1.5 space-y-1">
               {series.map((s) => {
                 const v = s.values[active]
@@ -458,7 +459,7 @@ export function TimeSeriesChart({
                 return (
                   <p
                     key={s.key}
-                    className="flex items-center gap-2 whitespace-nowrap text-[12px]"
+                    className="flex items-center gap-2 whitespace-nowrap text-small"
                   >
                     <span
                       className="inline-block h-[2px] w-3 rounded-full"
@@ -481,7 +482,7 @@ export function TimeSeriesChart({
       </div>
 
       {footnote ? (
-        <p className="mt-2 text-[11.5px] leading-relaxed text-faint">{footnote}</p>
+        <p className="mt-2 text-small leading-relaxed text-faint">{footnote}</p>
       ) : null}
     </div>
   )

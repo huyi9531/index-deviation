@@ -58,7 +58,7 @@ export function DenseThresholdTable({
 
   return (
     <HScroll>
-      <table className="w-full min-w-[400px] border-collapse text-[13px]">
+      <table className="w-full min-w-[400px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
             <th className="py-2.5 pr-3 whitespace-nowrap font-medium text-faint">触发条件</th>
@@ -96,7 +96,7 @@ export function DenseThresholdTable({
                     {prefix} {row.threshold}%
                   </span>
                   {row.triggeredNow ? (
-                    <span className="ml-1.5 text-[10.5px] font-medium text-steel">● 现在</span>
+                    <span className="ml-1.5 text-micro font-medium text-steel">● 现在</span>
                   ) : null}
                 </td>
                 <td className="num py-2 pr-3 text-right text-ink-2">
@@ -175,7 +175,7 @@ export function ThresholdTable({
 
   return (
     <div className="thin-scroll overflow-x-auto">
-      <table className="w-full min-w-[640px] border-collapse text-[12.5px]">
+      <table className="w-full min-w-[640px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
             <th className="py-2 pr-4 font-medium text-faint">触发条件</th>
@@ -225,7 +225,7 @@ export function ThresholdTable({
                     {prefix} {row.threshold}%
                   </span>
                   {row.triggeredNow ? (
-                    <span className="ml-2 text-[10.5px] text-steel">● 现在</span>
+                    <span className="ml-2 text-micro text-steel">● 现在</span>
                   ) : null}
                 </td>
                 <td className="num py-2.5 pr-4 text-right text-ink-2">
@@ -260,7 +260,7 @@ export function ThresholdTable({
           })}
         </tbody>
       </table>
-      {emptyHint ? <p className="mt-3 text-[11.5px] text-faint">{emptyHint}</p> : null}
+      {emptyHint ? <p className="mt-3 text-small text-faint">{emptyHint}</p> : null}
     </div>
   )
 }
@@ -279,7 +279,7 @@ export function EraMatrix({
   const eras = rows[0]?.cells ?? []
   return (
     <HScroll>
-      <table className="w-full min-w-[560px] border-collapse text-[12.5px]">
+      <table className="w-full min-w-[560px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
             <th className="py-2 pr-4 whitespace-nowrap font-medium text-faint">触发条件</th>
@@ -303,7 +303,7 @@ export function EraMatrix({
                   ) : (
                     <div>
                       <ProbBar value={c.winRate} tone="steel" width={46} />
-                      <p className="num mt-0.5 text-[10.5px] text-faint">
+                      <p className="num mt-0.5 text-micro text-faint">
                         n={fmtInt(c.samples)} · 均值 <ReturnText v={c.avg} digits={1} />
                       </p>
                     </div>
@@ -342,7 +342,7 @@ export function EraSummaryTable({
   return (
     <div>
       <HScroll>
-        <table className="w-full min-w-[520px] border-collapse text-[12.5px]">
+        <table className="w-full min-w-[520px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
             <th className="py-2 pr-4 whitespace-nowrap font-medium text-faint">历史时期</th>
@@ -383,7 +383,7 @@ export function EraSummaryTable({
         </tbody>
         </table>
       </HScroll>
-      <p className="mt-3 text-[11.5px] text-faint">
+      <p className="mt-3 text-small text-faint">
         {level === null
           ? `${keyLabel}偏离度在这个指数上没有标定出可用的行动水位 —— 各档位深跌之后的表现都不优于常态（不设条件），因此这里不给出水位，而不是硬凑一个。`
           : `${keyLabel}偏离度 ≤ ${level}% 的「行动水位」在各时期的表现。独立信号 = 把连续满足条件的区间合并成一次机会。`}

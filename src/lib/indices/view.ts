@@ -6,7 +6,7 @@
  * 证据级别读 `triggerGrade`（registry 的标定结果）。页面与左栏、浮窗、通知
  * 共用同一套判定，避免出现第二套「值得关注」。
  */
-import { actionOf, evidenceOfLevel, type ActionKey } from './registry'
+import { actionOf, type ActionKey } from './registry'
 import type { EvidenceGrade } from './registry'
 import type { OverviewRow } from './types'
 
@@ -53,13 +53,26 @@ export function inboxRows(rows: readonly OverviewRow[]): {
     .filter((r) => r.waterTriggered)
     .sort(
       (a, b) =>
-        gradeRank(a.triggerGrade) - gradeRank(b.triggerGrade) ||
-        a.dev200 - b.dev200,
+        gradeRank(a.triggerGrade) - gradeRank(b.triggerGrade) || hitDepth(a) - hitDepth(b),
     )
   const near = rows
     .filter((r) => !r.waterTriggered)
     .sort((a, b) => gapOrInfinity(a) - gapOrInfinity(b))
   return { hit, near }
+}
+
+/**
+ * 触发行的「偏离深度」排序键：越深越靠前（升序排）。
+ *
+ * 下跌侧越负越深；上涨侧越正越深，所以要翻号。旧实现直接用 `dev200` 升序，
+ * 于是上涨触发永远排在同级下跌触发之后——一个 robust 的 +15% 会排在一个
+ * -6% 后面，理由是「dev200 更负」，与「更深」的正负号恰相反。
+ */
+function hitDepth(row: OverviewRow): number {
+  const key = row.triggerLevel
+  if (!key) return 0
+  const dev = key === 'dev60' || key === 'up60' ? row.dev60 : row.dev200
+  return key === 'up60' || key === 'up200' ? -dev : dev
 }
 
 /** 左栏顺序 = 收件箱顺序，让「今天」与列表讲同一个故事。 */

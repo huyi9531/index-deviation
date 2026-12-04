@@ -301,13 +301,18 @@ for (const path of apiPaths) {
     .map((chunk) => {
       const head = chunk.slice(0, 800)
       return {
+        name: /data-trigger-name="([^"]*)"/.exec(head)?.[1] ?? '',
         grade: /data-trigger-grade="([^"]*)"/.exec(head)?.[1] ?? '',
+        key: /data-trigger-key="([^"]*)"/.exec(head)?.[1] ?? '',
+        side: /data-trigger-side="([^"]*)"/.exec(head)?.[1] ?? '',
         dev: Number(/data-trigger-dev="([^"]*)"/.exec(head)?.[1]),
       }
     })
     .filter((r) => r.grade)
 
   const rank = (g) => (g === 'robust' || g === 'eraOnly' ? 0 : g === 'fragile' ? 1 : 2)
+  // 深度 = 远离常态的绝对值：下跌侧越负越深，上涨侧越正越深（翻号后用升序比）
+  const depth = (r) => (r.side === 'up' ? -r.dev : r.dev)
   const problems = []
   if (trigger.length !== actionable) {
     problems.push(`触发行 ${trigger.length} 条，接口 actionable ${actionable} 个`)
@@ -317,12 +322,32 @@ for (const path of apiPaths) {
       problems.push(`触发行未按证据级别排序：${trigger[i - 1].grade} → ${trigger[i].grade}`)
       break
     }
-    if (
-      rank(trigger[i].grade) === rank(trigger[i - 1].grade) &&
-      trigger[i].dev < trigger[i - 1].dev
-    ) {
-      problems.push('同一证据级别内未按偏离深度排序（更负的在前）')
+    if (rank(trigger[i].grade) === rank(trigger[i - 1].grade) && depth(trigger[i]) < depth(trigger[i - 1])) {
+      problems.push(
+        `同一证据级别内未按深度排序：${trigger[i - 1].key}=${trigger[i - 1].dev}（${trigger[i - 1].side}）→ ${trigger[i].key}=${trigger[i].dev}（${trigger[i].side}）`,
+      )
       break
+    }
+  }
+  // 行上的键与值必须是 /api/all 里真实触发的那一条（防止页面自己又选一套）
+  const byName = new Map(allJson.indices.map((s) => [s.name, s]))
+  for (const t of trigger) {
+    const s = byName.get(t.name)
+    if (!s) {
+      problems.push(`页面上的「${t.name}」不在 /api/all 里`)
+      continue
+    }
+    const flag = s.flags?.find((f) => f.key === t.key)
+    if (!flag) {
+      problems.push(`${t.name} 的 ${t.key} 不在 /api/all 的 flags 里`)
+      continue
+    }
+    if (!flag.triggered) problems.push(`${t.name} 的 ${t.key} 在接口里并未触发`)
+    if (!Number.isFinite(t.dev) || Math.abs(flag.value - t.dev) > 0.02) {
+      problems.push(`${t.name} 页面写 dev=${t.dev}，接口是 ${flag.value}`)
+    }
+    if ((t.side === 'up') !== String(t.key).startsWith('up')) {
+      problems.push(`${t.name} 的 ${t.key} 方向标成了 ${t.side}`)
     }
   }
 

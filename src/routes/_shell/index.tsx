@@ -164,10 +164,15 @@ function TriggerRow({ row }: { row: OverviewRow }) {
     <Link
       to="/i/$indexId"
       params={{ indexId: row.id }}
-      // 哨兵：.smoke/check.mjs 用它核对「收件箱行数 = /api actionable」与排序
+      // 哨兵：.smoke/check.mjs 用它核对「收件箱行数 = /api actionable」与排序。
+      // `dev` 是**触发的那条水位的**偏离度（不总是 dev200）；`side` 决定排序方向：
+      // 下跌侧越负越深，上涨侧越正越深。
       data-trigger-row=""
+      data-trigger-name={row.name}
       data-trigger-grade={row.triggerGrade ?? 'none'}
-      data-trigger-dev={row.dev200.toFixed(2)}
+      data-trigger-key={key ?? ''}
+      data-trigger-side={side}
+      data-trigger-dev={dev.toFixed(2)}
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line px-0.5 py-3 hover:bg-wash sm:grid-cols-[minmax(190px,1.1fr)_minmax(250px,1.35fr)_110px_14px] sm:py-[13px]"
     >
       <span className="min-w-0">

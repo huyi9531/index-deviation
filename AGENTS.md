@@ -68,10 +68,11 @@ docs/proto/             浮窗的设计规格与原型（float-spec.md / float-n
 | `npm run seed [id...]` | 重新抓取并刷新离线快照（`npm run seed` = 全部 10 个） |
 | `npm run deploy` | build + `wrangler deploy` |
 | `node .smoke/check.mjs` | 路由内容断言（默认 3000；`BASE=<url>` 可指向 preview/线上） |
+| `node .smoke/a11y-text.mjs` | 排版与可达性（headless Chrome，需服务在跑）：字号档位 ≤ 8、业务小字对比度 ≥ 4.5:1、390px 命中区 ≥ 32px，另报「常驻解释文本」字数 |
 | `node .smoke/overflow.mjs <path> [width]` | 窄屏横向溢出检查（headless Chrome，默认 390px） |
 | `node scripts/verify.mjs --base=<url>` | 从 CSV 独立复算并与 `/api/:id` 对拍 |
 | `node .smoke/calibrate.mjs` | 行动水位标定（**只读**，不写 registry）：默认出报告，`--check` 与 registry 对拍，`--grade-current` 给现有值定级，`--scenarios` 换门槛看剩多少格 |
-| `node .smoke/contrast.mjs` | 「偏离度 vs 等频纯跌幅」对照表（`/method` 的 03.5 小节由它生成，改数据后重跑并更新那张静态表） |
+| `node .smoke/contrast.mjs` | 「偏离度 vs 等频纯跌幅」对照表（`/method` 的 04 对照 小节由它生成，改数据后重跑并更新那张静态表） |
 | `node .smoke/check-calendar.mjs` | 「哪根 K 线算收盘了」的纯函数自检（**离线**，19 条断言，毫秒级） |
 | `node .smoke/check-grades.mjs` | 证据级别取「实际触发的那条水位」的自检（**离线**，7 条断言，含一条旧路径的对照组） |
 | `node .smoke/check-sources.mjs` | 数据源自检（**联网**，60 条断言）：覆盖矩阵 + 跨源数值一致性 + 占位行过滤 + 合并校验；`SKIP_SLOW=1` 只跑纯函数部分 |
@@ -103,6 +104,7 @@ node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc
 | `stats.ts` / `queries.ts` / 载荷结构 | 起 preview（4173）后 `BASE=http://localhost:4173 node .smoke/check.mjs` |
 | 统计口径本身（胜率、超额、水位） | `node scripts/verify.mjs --base=<preview>` 对拍 |
 | 水位的证据级别 / 触发判定 | `node .smoke/check-grades.mjs`（离线，7 条） |
+| 字号 / 颜色 / 新增元素 | `node .smoke/a11y-text.mjs`（字号、对比度、命中区三条硬断言） |
 | `windows/float/` | `cd windows/float && build.cmd && IndexFloat.exe --selftest`，UI 另需真机截图 |
 | 只有文案/样式 | `npm run dev` 里看 + `node .smoke/overflow.mjs /<path> 390` |
 
@@ -271,9 +273,13 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
 
 6. **收件箱排序 = 「先看已经触发的，再看最近的」**（2026-12 改版）：
    ① 已触发（阈值口径 `waterTriggered`）的在前，组内按证据级别（robust/eraOnly 在前、
-   fragile 随后）、再按偏离深度（更负的在前）；
+   fragile 随后）、再按**偏离深度**（`view.ts` 的 `hitDepth()`：下跌侧更负在前、
+   上涨侧更正在前）。旧实现直接用 `dev200` 升序，上涨触发会被永久挤到同级末尾——
+   `dev200` 是正数并不是“更不深”，符号方向恰好相反；
    ② 未触发的按 `view.ts` 的 `nearestWater()` 升序 —— 取 `min(|to60|, |to200|)`
    （两个都是「还需跌%」），两条水位都没标定才是 Infinity 垫底。
+   页面上显示的距离是**价格口径**的 `gapPct`（「还需跌 4.5%」），与详情页逐字一致；
+   `pp` 只用于超额/胜率差，不再表示偏离度差。
    左栏与收件箱共用 `inboxRows()`，排序键**不看** `signal.tone` 的分位口径。
    历史坑：旧总览只认 `to200`，于是跌破 dev60 水位的指数会被按 dev200 的距离排到第 8 位；
    「`to200 === null` 就垫底」又会让纳斯达克100 永远排最后。两处都已修掉。
@@ -382,10 +388,21 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
     等于把 dev60 触发当成不存在；② 详情页的 SummaryStrip 也只显示 dev200 的距离，
     于是会出现「到 -16% 水位还需跌 17%」和「值得关注」同时出现在一屏。
     ① **已于 2026-09 修掉**（改用 `distanceToAction()`，两个口径一起看）；
-    ② **修了一半**：SummaryStrip 现在是「dev200 优先、为空时回落到 dev60」
-    （`Blocks.tsx` 的 `use60`，专为纳斯达克100 而加）—— 但两个水位都在时它仍然只
-    显示 dev200 那条，所以 ② 说的「已触发 dev60、却显示 dev200 的距离」仍会发生。
-    彻底修法是把 binding level 提出来给排序与 SummaryStrip 共用，别再加第三套判定。
+    ② **2026-12 改版后已不存在**：旧版的 `SummaryStrip` 与它那个「dev200 优先」的
+    `use60` 已删除（全仓无引用）。现在详情页头部与浅色背景带只写**一条**句子：
+    已触发写「已进入 N 日水位」、未触发写「未进入水位 · 距 N 日 x% 还需跌 y%」；
+    四个指标格里另有一格专讲「到多少水位 / 还需跌多少」。
+
+    ⚠️ **收件箱文案是状态，不是事件**：「N 个指数触到标定水位」说的是现在
+    （曾写「今天 N 个进入水位」——数据里没有“新进入”这个概念，而通知 worker 只在
+    状态变化时推，两个渠道会公开矛盾）。要加「新进入 N 个」得先在 `OverviewRow`
+    里加字段并抬 `CACHE_VERSION` / `payload/vN`，见计划 §6.1。
+    同理，分组标题是「已到标定水位」而不是「需要你注意」—— fragile 的行不能被
+    框进行动语气；左栏状态点只有两色（钢蓝 = 触到、浅灰 = 未触到），证据级别
+    不进左栏（三色编码要图例才能懂，而图例就是又一个要读的元素）。
+    详情页的「历史证据 / 看证据」链接带 `ma=` 跟**页面正在说的那条水位**同周期
+    （`evidenceMa`）；`check.mjs` 的「证据入口口径」把「头部说距 N 日」与
+    「链接 ma=devN」钉在一起。
 
     现在收件箱每行都渲状态词，位置固定在名称之后、数字之前。
     `.smoke/check.mjs` 有一条交叉断言把「收件箱触发行数」与「`/api/all` 的 actionable 数」
@@ -400,8 +417,13 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
     内存缓存（实时，≤20min）→ 平台缓存 Cache API（实时，≤20min）→
     **KV `DAILY_DATA`（上次成功抓取）** → 内置离线快照（构建产物）。
     `source` 取值：`live` / `cached` / `snapshot`，**每一态都必须在 UI 上显式标出**
-    （收件箱行内的「缓存 / 快照」标记与顶栏计数、详情页一句话说明）——
+    （收件箱行内的「缓存 · 10-10」「快照 · 09-18」、顶部横幅点名、顶栏计数、详情页一句话）——
     兜底数据冒充实时是诚实性问题。
+    ⚠️ 行内日期：`cached` 用 `fetchedAt`（那确实上次成功抓取）；`snapshot` **必须用
+    `row.date`**——快照的 `fetchedAt` 是「本次读快照」的时刻，实测日经225 的快照内容是
+    09-18 的、`fetchedAt` 却是今天，写成「快照 · 12-04」等于把两个半月前的数据说成新的。
+    顶栏也不再用 max 冒充全部：末根收盘不唯一时显示区间（`数据 09-18 ~ 12-04 ·
+    最新一次抓取 12-04 22:05`），`check.mjs` 的「数据日期区间」由 `/api/all` 独立推出期望值。
     为什么要有 KV 层：内置快照是构建产物，只在重新部署时才变，所以只用它兜底
     等于「实时源挂了就一直显示上次部署那天的数据」。KV 把兜底基准改成「上次成功抓取」。
 

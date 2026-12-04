@@ -312,7 +312,7 @@ export function ExtremesTable({
       <p className="mt-4 text-[11.5px] leading-relaxed text-faint">
         {mode === 'low'
           ? '极值之间至少间隔 60 个交易日，避免同一次下跌被重复计入。「回到均线」指偏离度回到 ±1% 以内所需交易日。'
-          : '「回到均线」指偏离度回到 ±1% 以内所需交易日。长期向上的指数，横盘等均线追上来也算复归。'}
+          : '长期向上的指数，横盘等均线追上来也算复归。'}
       </p>
     </Card>
   )

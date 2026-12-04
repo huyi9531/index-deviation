@@ -143,7 +143,7 @@ function TodayPage() {
       )}
 
       <p className="mt-8 border-t border-line pt-3.5 text-[10.5px] leading-relaxed text-faint">
-        水位成立 ≠ 今天必涨。水位是历史频率的标定，不是预测；证据级别在详情页。
+        水位成立 ≠ 今天必涨。证据级别在详情页。
         <Link to="/method" className="ml-1 text-muted underline decoration-line hover:text-ink">
           怎么看这些数
         </Link>

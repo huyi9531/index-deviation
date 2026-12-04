@@ -5,7 +5,6 @@ import { Segmented } from '~/components/ui'
 import { fmtExcess, fmtInt, fmtProb } from '~/lib/format'
 import { activeErasFor } from '~/lib/indices/queries'
 import {
-  EVIDENCE_LABEL,
   actionOf,
   evidenceOfLevel,
   indexByIdOrDefault,
@@ -227,9 +226,7 @@ function StatsPage() {
             v={stats.revert.dip.medianDays < 0 ? '—' : `${Math.round(stats.revert.dip.medianDays)} 个交易日`}
           />
           <p className="mt-2 text-[10px] leading-relaxed text-muted">
-            样本 {fmtInt(stats.revert.dip.samples)} 天。超涨后 20 日复归 {fmtProb(stats.revert.top.within20)}、250 日{' '}
-            {fmtProb(stats.revert.top.within250)}、中位{' '}
-            {stats.revert.top.medianDays < 0 ? '—' : `${Math.round(stats.revert.top.medianDays)} 天`}。
+            样本 {fmtInt(stats.revert.dip.samples)} 天。
           </p>
         </EvidenceCard>
 
@@ -248,7 +245,7 @@ function StatsPage() {
             ))
           )}
           <p className="mt-2 text-[10px] leading-relaxed text-muted">
-            常态 60 日 {fmtProb(base60)}。只有前后两半段都成立才算 robust；{EVIDENCE_LABEL[grade]}。
+            常态 60 日 {fmtProb(base60)}。
           </p>
         </EvidenceCard>
 
@@ -261,10 +258,6 @@ function StatsPage() {
               v={fmtProb(p.fwd60)}
             />
           ))}
-          <p className="mt-2 text-[10px] leading-relaxed text-muted">
-            胜率与超额都是平均值；尾部风险单独给。最差 60 日是 {fmtProb(analog.worst60)}，
-            不是「大概不会发生」。
-          </p>
         </EvidenceCard>
       </div>
 
@@ -310,8 +303,7 @@ function StatsPage() {
           </table>
         </div>
         <p className="mt-2 text-[10px] leading-relaxed text-faint">
-          阈值只在出现独立信号时计算；没有样本的档位不进入表格。超额是点估计，置信区间需要按独立信号段数聚类，
-          本站不在运行时临时造一个。
+          阈值只在出现独立信号时计算；没有样本的档位不进入表格。
         </p>
       </div>
 
@@ -348,7 +340,7 @@ function StatsPage() {
           </table>
         </div>
         <p className="mt-2 text-[10px] leading-relaxed text-faint">
-          {EVIDENCE_LABEL[grade]}。分段按市场各自定义；起点早于数据起点的分段会自动隐藏。
+          分段按市场各自定义；起点早于数据起点的分段会自动隐藏。
         </p>
       </div>
       ) : null}
@@ -375,8 +367,29 @@ function StatsPage() {
         </details>
       </div>
 
+      <details className="mt-6 border-t border-line pt-4">
+        <summary className="cursor-pointer list-none text-[11.5px] text-muted hover:text-ink">
+          ▸ 口径与限制
+        </summary>
+        <ul className="mt-2 max-w-[72ch] space-y-1.5 text-[11px] leading-relaxed text-muted">
+          <li>阈值只在出现独立信号时计算；没有样本的档位不进入表格。</li>
+          <li>
+            超额是点估计；95% 置信区间按「独立信号段数」聚类（同一段下跌里连续多天高度相关，
+            拿交易日数当样本量会把区间压得假窄），小样本的区间会更宽。
+          </li>
+          <li>
+            只有前后两半段都成立才算「站得住」；全样本成立、样本外已翻负的是「薄弱」——
+            它照旧参与触发，只是标签写「证据薄弱」。
+          </li>
+          <li>
+            胜率与超额都是平均值；尾部风险在「03 尾部」单独列，它衡量的是亏损幅度，
+            不是概率上限。
+          </li>
+        </ul>
+      </details>
+
       <p className="mt-6 text-[10.5px] leading-relaxed text-faint">
-        历史频率不是预测；样本外翻负的格子照旧参与触发，但标签写「证据薄弱」。
+        样本外翻负的格子照旧参与触发，只是标签写「证据薄弱」。
         <Link to="/method" className="ml-1 text-muted underline decoration-line hover:text-ink">
           口径与局限
         </Link>

@@ -132,6 +132,9 @@ const COLLECT = String.raw`(() => {
   const visible = (el) => {
     const cs = getComputedStyle(el)
     if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') return false
+    // 闭合的 <details> 里的内容不算「常驻文本」：Chrome 仍会给出非零 rect，
+    // 只靠 getBoundingClientRect 无法排除（实测 li 的宽高都是真值）。
+    if (el.closest('details:not([open])') && !el.closest('summary')) return false
     const r = el.getBoundingClientRect()
     return r.width > 0 && r.height > 0
   }

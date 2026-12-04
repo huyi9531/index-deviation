@@ -160,18 +160,6 @@ function DetailPage() {
     return `未破 ${fmtLevel(down)}% 水位`
   }
 
-  // 水位可能不在 dip200 的固定档位里（恒生科技 -20% 就是），
-  // 但 eraSummary 的「全部历史」行一定按这个水位算过。
-  const fullEra = d.eraSummary.find((e) => e.id === 'all') ?? null
-  const row60 = action.dev200 === null ? null : d.dip200.find((r) => r.threshold === action.dev200)
-  const waterWin60 =
-    row60?.horizons.find((h) => h.days === 60)?.winRate ?? fullEra?.win60 ?? Number.NaN
-  const waterEpisodes = row60?.episodes ?? fullEra?.episodes ?? null
-  const excess60 =
-    Number.isFinite(waterWin60) && Number.isFinite(world60)
-      ? (waterWin60 - world60) * 100
-      : null
-
   return (
     <div className="w-full max-w-[1120px] px-4 pb-8 pt-[18px] sm:px-10 sm:pb-10 sm:pt-6">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
@@ -243,9 +231,6 @@ function DetailPage() {
         <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-2">
           <div>
             <h2 className="text-[16px] font-semibold tracking-[-0.01em]">对数偏离度</h2>
-            <p className="mt-0.5 text-[11.5px] text-muted">
-              阴影为历史极端区间；虚线为标定的行动水位。
-            </p>
           </div>
           <Segmented<RangeId>
             compact
@@ -267,13 +252,19 @@ function DetailPage() {
             height={340}
             yFormat={(v) => `${v.toFixed(0)}%`}
             legendExtra={
-              <span className="inline-flex items-center gap-1.5">
-                <span className="inline-block h-[2px] w-4 bg-[repeating-linear-gradient(90deg,#8a8f96_0_3px,transparent_3px_6px)]" />
-                行动水位（下 {action.dev200 === null ? '—' : fmtLevel(action.dev200)} /{' '}
-                {action.dev60 === null ? '—' : fmtLevel(action.dev60)}
-                {action.up200 === null && action.up60 === null
-                  ? ''
-                  : ` · 上 ${action.up200 === null ? '—' : fmtLevel(action.up200)} / ${action.up60 === null ? '—' : fmtLevel(action.up60)}`}）
+              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-2 w-4 rounded-[1px] bg-[linear-gradient(90deg,#e9f0f9_50%,#fbeae4_50%)]" />
+                  极端区间
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-[2px] w-4 bg-[repeating-linear-gradient(90deg,#8a8f96_0_3px,transparent_3px_6px)]" />
+                  行动水位（下 {action.dev200 === null ? '—' : fmtLevel(action.dev200)} /{' '}
+                  {action.dev60 === null ? '—' : fmtLevel(action.dev60)}
+                  {action.up200 === null && action.up60 === null
+                    ? ''
+                    : ` · 上 ${action.up200 === null ? '—' : fmtLevel(action.up200)} / ${action.up60 === null ? '—' : fmtLevel(action.up60)}`}）
+                </span>
               </span>
             }
             series={[
@@ -371,24 +362,13 @@ function DetailPage() {
             analog.excessCi20 === null ? 'none' : `${analog.excessCi20[0]} ${analog.excessCi20[1]}`
           }
           data-excess-tone={analogTone}
-          sub={`200 日 ${status.dev200.toFixed(1)}% ±1% 的同类超额 · ${fmtInt(analog.sampleDays)} 天 / ${fmtInt(analog.episodes)} 段${analog.excessCi20 ? ` · 95% CI ${fmtExcess(analog.excessCi20[0])} ~ ${fmtExcess(analog.excessCi20[1])}` : ''} · 最差 60 日 ${fmtPct(analog.worst60 * 100)}`}
+          sub={`200 日 ${status.dev200.toFixed(1)}% ±1% 的同类超额 · ${fmtInt(analog.sampleDays)} 天 / ${fmtInt(analog.episodes)} 段${analog.excessCi20 ? ` · 95% CI ${fmtExcess(analog.excessCi20[0])} ~ ${fmtExcess(analog.excessCi20[1])}` : ''}`}
         />
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-wash px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-2">
         <span>
           <b className="font-semibold">水位成立 ≠ 今天必涨。</b>
-          {action.dev200 !== null ? (
-            <>
-              {' '}
-              200 日 {fmtLevel(action.dev200)}% 的 60 日超额{' '}
-              <span className="num">{fmtExcess(excess60)}</span>
-              {waterEpisodes !== null ? `（${waterEpisodes} 段）` : ''}；当前 {status.dev200.toFixed(1)}% 的同类位置是{' '}
-              <span className="num">{fmtExcess(analog.excess20)}</span>。
-            </>
-          ) : (
-            <> 当前 {status.dev200.toFixed(1)}% 的同类位置是 {fmtExcess(analog.excess20)}。</>
-          )}
           {' '}两个口径都在证据页。
         </span>
         <Link

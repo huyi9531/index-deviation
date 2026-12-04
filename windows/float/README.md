@@ -240,6 +240,18 @@ curl "http://localhost:4180/__set?name=snapshot"
 `shot.ps1` 截图（含 8px 边距），`click.ps1` 投递一次单击。两个脚本都必须先
 `SetProcessDPIAware`，否则 125% 缩放下坐标会偏。
 
+悬停类改动（尤其是「颜色跟着鼠标走」）要跑像素级回归 —— 这类 bug 截图才能看见，
+`--selftest` 验不到：
+
+```cmd
+curl "http://localhost:4180/__set?name=quiet"
+powershell -ExecutionPolicy Bypass -File probe-hover.ps1 -Exe .\IndexFloat.exe
+```
+
+它验三条：从把手展开后头部不得残留悬停色（光标不动也要干净）、头部/行/脚注各只点亮自己、
+收起后小舌无残影且悬停仍提亮。退出码 0 = 全过；打印 `probe-expanded-on-handle.png`
+供目视。
+
 ---
 
 ## 已知限制

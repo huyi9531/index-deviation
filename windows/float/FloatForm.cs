@@ -557,6 +557,9 @@ namespace IndexFloat
                 cur = x;
                 vel = v;
             }
+            // 落定后按最终几何重新判一次命中态：行数变化会改高度，展开动画会把
+            // 「头部/行/脚注」的相对位置整个换一遍（光标可以不动，命中的格子会变）。
+            if (Math.Abs(cur.W - target.W) < 0.5f && Math.Abs(cur.H - target.H) < 0.5f) SyncHover();
             Render();
         }
 
@@ -640,13 +643,9 @@ namespace IndexFloat
                 if (aLit > 0f) DrawAlpha(layerLit, new Rectangle(0, 0, layerLit.Width, layerLit.Height), aLit);
                 if (aDark > 0f) DrawHandle(aDark);
 
-                // 暗态悬停：整块提亮一层（4~5%），让「可找」由交互承担。
-                // 画在色层之后、描边之前；图层本身不重建，只有一个矩形。
-                if (mode == Mode.Dark && hoverBody)
-                {
-                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(12, 255, 255, 255)))
-                        cg.FillRectangle(hb, 0, 0, w, h);
-                }
+                // 悬停提亮：每帧画在合成结果上，绝不烘进图层（原因见 PaintHover）。
+                // 位置在色层之后、描边之前 —— 描边与顶部高光不该被提亮。
+                PaintHover(w, h);
 
                 cg.Restore(st);
 
@@ -900,6 +899,14 @@ namespace IndexFloat
             return new Rectangle(winW - w, winH - h, w, h);
         }
 
+        /// <summary>目标几何的包围盒。悬停命中用 —— 它回答「落定后光标会在哪一格里」。</summary>
+        Rectangle TargetBox()
+        {
+            int w = (int)Math.Round(target.W);
+            int h = (int)Math.Round(target.H);
+            return new Rectangle(winW - w, winH - h, w, h);
+        }
+
         /// <summary>
         /// 命中区：暗态看得见的只有 40×12 的小舌，但可点是它上方的 40×40
         /// （鼠标进来就能亮、就能点）；其余状态就是外壳本身。
@@ -1004,7 +1011,11 @@ namespace IndexFloat
         /// </summary>
         void UpdateHover(Point p)
         {
-            Rectangle b = HitBox();
+            // 展开时按**目标几何**算，不按生长中的那一截。动画只有 300ms，光标还压在
+            // 把手上时当前外壳只有十几像素高，q.Y 必然小于头部高度 —— 会被判成「在头部」，
+            // 展开完成后就成了「鼠标没动、头部一直亮着」（实测就是这个形状）。
+            // 点击命中仍用 HitBox()：那得按看得见的外壳，不能点没画出来的地方。
+            Rectangle b = mode == Mode.Expanded ? TargetBox() : HitBox();
             Point q = new Point(p.X - b.X, p.Y - b.Y);
             bool inside = q.X >= 0 && q.Y >= 0 && q.X < b.Width && q.Y < b.Height;
 
@@ -1148,16 +1159,7 @@ namespace IndexFloat
             if (badge == "快照") dotColor = Gray;
             else dotColor = Amber;
 
-            // 悬停：暗/亮态整块都可点；展开态头部与脚注是收起按钮。
-            // 只在重绘时画，不加过渡 —— 高频交互不加动效。
-            if (paintMode == Mode.Expanded)
-            {
-                if (hoverHeader && detailIndex < 0) Tint(g, 0, 0, boxW, headerH, 10);
-            }
-            else if (hoverBody)
-            {
-                Tint(g, 0, 0, boxW, boxH, 10);
-            }
+            // 悬停提亮不在这里画：图层是缓存，会被当成另一种形态复用（见 PaintHover）。
 
             if (showDot)
             {
@@ -1263,12 +1265,44 @@ namespace IndexFloat
         }
 
         /// <summary>
-        /// 悬停提亮：在图层上盖一层极淡的白。只在重绘时画，不做动画。
+        /// 悬停提亮：盖一层极淡的白。只接受合成阶段的调用，不烘进图层。
         /// </summary>
         void Tint(Graphics g, int x, int y, int w, int h, int alpha)
         {
             using (SolidBrush b = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255)))
                 g.FillRectangle(b, x, y, w, h);
+        }
+
+        /// <summary>
+        /// 悬停提亮：按**当前这一帧**的形态与命中态画在合成结果上（内容坐标）。
+        ///
+        /// 为什么必须每帧画、不能烘进图层：图层是缓存，同一张位图会被当成另一种
+        /// 形态复用（亮层 252×40 在展开时就是贴在展开面板顶部的那一条）。把
+        /// 「鼠标此刻在哪」冻进去，形态一变就错位 —— 实测：从把手点开时暗态的
+        /// hoverBody 被烘进亮层，展开动画的前 28% 里它贴在顶部，看着像头部自己
+        /// 亮了一块（颜色随鼠标走，不动鼠标也会亮）。同理，从展开态点头部收起时，
+        /// 展开态的 hoverHeader 会跟着亮层一起冒出来。
+        ///
+        /// 位置在色层之后、描边之前 —— 高频交互不加过渡。
+        /// </summary>
+        void PaintHover(int w, int h)
+        {
+            if (w < 1 || h < 1) return;
+
+            // 暗/亮态：整块都点得开，整块提亮一层（4~5%），让「可找」由交互承担
+            if (mode != Mode.Expanded)
+            {
+                if (hoverBody) Tint(cg, 0, 0, w, h, 12);
+                return;
+            }
+
+            // 展开态：头部与脚注是收起按钮，行是详情入口；详情卡开着时都不算
+            if (detailIndex >= 0) return;
+            if (hoverHeader) Tint(cg, 0, 0, w, Px(HeaderHeight), 10);
+            if (hoverFooter)
+                Tint(cg, 0, expPaintH - Px(FooterHeight), w, Px(FooterHeight), 8);
+            if (hoverRow >= 0)
+                Tint(cg, 0, Px(HeaderHeight) + hoverRow * Px(RowHeight), w, Px(RowHeight), 13);
         }
 
         /// <summary>
@@ -1393,15 +1427,12 @@ namespace IndexFloat
             int rowH = Px(RowHeight);
             for (int i = 0; i < snap.Rows.Count && i < MaxRows; i++)
             {
-                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH, boxW,
-                    i == hoverRow && detailIndex < 0);
+                PaintRow(g, snap.Rows[i], Px(HeaderHeight) + i * rowH, rowH, boxW);
             }
 
             // 脚注：与头部同高（38），上下对称；不再画分隔线，
             // 分组交给留白，线条只是噪音。
             int footTop = boxH - Px(FooterHeight);
-            if (hoverFooter && detailIndex < 0)
-                Tint(g, 0, footTop, boxW, Px(FooterHeight), 8);
 
             string left = state.Badge == null ? "指数偏离监控 by AI指挥家" : "数字可能已过期";
             Font f = fTiny;
@@ -1426,12 +1457,9 @@ namespace IndexFloat
             }
         }
 
-        void PaintRow(Graphics g, IndexRow r, int y, int rowH, int boxW, bool hot)
+        void PaintRow(Graphics g, IndexRow r, int y, int rowH, int boxW)
         {
             int cy = y + rowH / 2;
-
-            // 悬停：整行提亮一层。指针平台的基本功 —— 可点的行要能看出可点。
-            if (hot) Tint(g, 0, y, boxW, rowH, 13);
 
             // 竖条只在触发时出现 —— 「有点偏」不画，否则每条都有色条，等于没有信号
             if (r.Actionable)

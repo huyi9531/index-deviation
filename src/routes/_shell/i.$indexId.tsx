@@ -101,6 +101,16 @@ function DetailPage() {
   const side = hit ?? bind?.side ?? null
   const level = side === null ? null : action[side]
   const sideLabel = side === 'dev60' || side === 'up60' ? '60' : '200'
+  /**
+   * 「看证据」该打开哪个口径：跟页面正在说的那条水位同周期。
+   *
+   * 详情页可能正在讲上涨侧（恒生科技的 up60），而证据页只有 60/200 两个**下跌侧**
+   * 页签（阀值表与复归统计都是下跌口径），所以只映射周期不映射方向。
+   * 之前写死 'dev200'：标普500 页面讲的是 60 日 -7% 水位，点过去看到 200 日 -10%，
+   * 两个页面各说一条水位。
+   */
+  const evidenceMa: 'dev60' | 'dev200' =
+    side === 'dev60' || side === 'up60' ? 'dev60' : 'dev200'
   const move = bind?.move ?? null
   const hasAnyLevel = Object.values(action).some((v) => v !== null)
   const noLevel = !hasAnyLevel
@@ -177,7 +187,7 @@ function DetailPage() {
           <Link
             to="/stats/$indexId"
             params={{ indexId }}
-            search={{ era, ma: 'dev200', horizon: 20 }}
+            search={{ era, ma: evidenceMa, horizon: 20 }}
             className="hover:text-ink"
           >
             历史证据 →
@@ -373,7 +383,7 @@ function DetailPage() {
         <Link
           to="/stats/$indexId"
           params={{ indexId }}
-          search={{ era, ma: 'dev200', horizon: 20 }}
+          search={{ era, ma: evidenceMa, horizon: 20 }}
           className="text-[11.5px] font-semibold text-steel hover:underline sm:ml-auto"
         >
           看证据 →

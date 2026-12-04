@@ -707,15 +707,20 @@ for (const path of apiPaths) {
 }
 
 /**
- * 交叉断言（证据入口的口径）：详情页的「历史证据」链接必须带上**当前 binding 的那一侧**。
+ * 交叉断言（证据入口的口径）：详情页头部说的是哪个周期，「历史证据」链接就必须带哪个。
  *
  * 2026-12 的真实现状：链接写死 `ma=dev200`，而标普500 页面正讲的是 60 日 -7% 水位 ——
- * 点过去看到的是 200 日 -10%，两个页面各说一条水位。判据取 `/api/all` 的 `binding`
- * （浮窗与页面共用的那一侧），不重算。
+ * 点过去看到的是 200 日 -10%，两个页面各说一条水位。
+ *
+ * 判据刻意只看「页面自身是否自洽」（头部「距 60 日」 ↔ 链接 ma=dev60），
+ * 不去比 `/api/all` 的 binding：后者是浮窗用的 `actionBinding()`，它同时考虑上涨侧、
+ * 且用偏离度差而不是价格距离，两边会选出不同的一条（标普500：浮窗选 200 日上涨侧 +16%，
+ * 页面选 60 日下跌侧 -7%，两者相差 0.3pp）。那两套规则的合并是单独一件事，不在本轮。
  */
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()
   const problems = []
+  let checked = 0
   for (const s of allJson.indices) {
     const html = await (await fetch(`${B}/i/${s.indexId}`)).text()
     const href = new RegExp(`href="/stats/${s.indexId}\\?[^"]*"`).exec(html)?.[0] ?? ''
@@ -724,8 +729,11 @@ for (const path of apiPaths) {
       problems.push(`${s.name} 的「历史证据」链接里抠不到 ma=`)
       continue
     }
-    if (s.binding && ma !== s.binding) {
-      problems.push(`${s.name} binding=${s.binding}，证据链接却带 ma=${ma}`)
+    const near = /距 (60|200) 日/.exec(html)?.[1]
+    if (!near) continue // 已触发的页面头部不写「距 N 日」，不适用
+    checked++
+    if (ma !== `dev${near}`) {
+      problems.push(`${s.name} 头部说「距 ${near} 日」，证据链接却带 ma=${ma}`)
     }
   }
   const ok = problems.length === 0
@@ -734,7 +742,7 @@ for (const path of apiPaths) {
     (ok ? 'OK  ' : 'FAIL') +
       '  ' +
       '证据入口口径'.padEnd(14) +
-      (ok ? ` ${allJson.indices.length} 个详情页的证据链接都指向 binding 那一侧` : ' ' + problems.join('；')),
+      (ok ? ` ${checked} 个未触发的详情页，证据链接与头部同一周期` : ' ' + problems.join('；')),
   )
 }
 

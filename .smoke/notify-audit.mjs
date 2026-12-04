@@ -46,6 +46,11 @@ const BJ_OFFSET = 8 * 3600 * 1000
 const WD_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
 // ── 凭证 ───────────────────────────────────────────────────────────────
+// 优先环境里的 API token（`CLOUDFLARE_API_TOKEN` / `CF_API_TOKEN`）—— 本机就是用
+// 这种登的（`wrangler whoami` 会写「read from the CLOUDFLARE_API_TOKEN environment variable」）。
+// 旧版只去翻 wrangler 的 OAuth toml，而那份 oauth_token 早已过期：症状是
+// `列账号失败：[{"code":9109,"message":"Invalid access token"}]`，
+// 而同一个终端里 `wrangler deploy` 却能成功—— 看起来像 token 坏了，实际是拿错了那份。
 const candidates = [
   process.env.WRANGLER_CONFIG,
   path.join(os.homedir(), 'AppData/Roaming/xdg.config/.wrangler/config/default.toml'),
@@ -53,9 +58,9 @@ const candidates = [
   path.join(os.homedir(), '.wrangler/config/default.toml'),
 ].filter(Boolean)
 
-let token = null
-let tokenFrom = null
-for (const c of candidates) {
+let token = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN || null
+let tokenFrom = token ? '环境变量 CLOUDFLARE_API_TOKEN' : null
+for (const c of token ? [] : candidates) {
   if (!fs.existsSync(c)) continue
   const m = fs.readFileSync(c, 'utf8').match(/oauth_token\s*=\s*"([^"]+)"/)
   if (m) {

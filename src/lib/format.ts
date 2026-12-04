@@ -66,6 +66,20 @@ export function fmtDateTime(iso: string): string {
 }
 
 /**
+ * ISO → 10-10（北京时间，只到月日）。
+ *
+ * 专给「缓存 · 10-10」这类**静态**标记用：刻意不用相对时间（「55 天前」）——
+ * 相对值取决于渲染时刻，SSR 与客户端会算出不同的天数，触发 hydration 不一致；
+ * 而月日是数据自带的属性，服务端与客户端永远一致。
+ */
+export function fmtMonthDay(iso: string): string {
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return '—'
+  const s = new Date(t + 8 * 3600 * 1000).toISOString()
+  return `${s.slice(5, 7)}-${s.slice(8, 10)}`
+}
+
+/**
  * ISO 时刻区间 → `2026-09-24 11:20–11:23`（同日时第二段省略日期；两端相同时只给一个）。
  * 总览页 Hero 的「数据抓取」窗口用它 —— 多个指数的抓取时刻不同，只给一个会歪曲新鲜度。
  */

@@ -1,5 +1,5 @@
 import { Link, createFileRoute, getRouteApi } from '@tanstack/react-router'
-import { fmtDate, fmtPct } from '~/lib/format'
+import { fmtDate, fmtMonthDay, fmtPct } from '~/lib/format'
 import { Token } from '~/components/ui'
 import { inboxRows, fmtLevel, levelOf, nearestWater, triggerSideOfKey } from '~/lib/indices/view'
 import type { OverviewRow } from '~/lib/indices/types'
@@ -19,6 +19,20 @@ export const Route = createFileRoute('/_shell/')({
 })
 
 const shell = getRouteApi('/_shell')
+
+/**
+ * 非实时行的来源标签。
+ *
+ * 缓存（cached）用 fetchedAt：那确实是最近一次成功抓取的时刻。
+ * 快照（snapshot）必须用 `date`（末根 K 线的日期）——`fetchedAt` 是「本次读快照」的
+ * 时刻，不是数据生成的时刻（架构第 13 条）。实测：日经225 的快照内容是 09-18 的，
+ * fetchedAt 却是今天，写成「快照 · 12-04」等于把两个半月前的数据说成新的。
+ */
+function sourceTag(row: OverviewRow): string {
+  return row.source === 'cached'
+    ? `缓存 · ${fmtMonthDay(row.fetchedAt)}`
+    : `快照 · ${fmtDate(row.date).slice(5)}`
+}
 
 function TodayPage() {
   const { rows } = shell.useLoaderData()
@@ -64,8 +78,14 @@ function TodayPage() {
             ◐
           </span>
           <span>
-            <b className="font-semibold">有 {nonLive.length} 个指数来自缓存或快照</b>
-            ，按最近一次成功抓取展示；行内标了「缓存 / 快照」，不据此产生新的提醒。
+            <b className="font-semibold">
+              {nonLive
+                .slice(0, 3)
+                .map((r) => `${r.name}（${sourceTag(r)}）`)
+                .join('、')}
+              {nonLive.length > 3 ? ` 等 ${nonLive.length} 个` : ''}
+            </b>{' '}
+            不是实时数据，按最近一次成功抓取展示；不据此产生新的提醒。
           </span>
         </div>
       ) : null}
@@ -176,7 +196,7 @@ function TriggerRow({ row }: { row: OverviewRow }) {
         </span>
         {row.source !== 'live' ? (
           <span className="rounded bg-surface-2 px-1 py-0 text-[9.5px] font-medium text-amber">
-            {row.source === 'cached' ? '缓存' : '快照'}
+            {sourceTag(row)}
           </span>
         ) : null}
       </span>
@@ -212,9 +232,7 @@ function NearRow({ row }: { row: OverviewRow }) {
       <span className="text-[10.5px] text-muted sm:text-[11px]">
         距 {sideLabel} 日水位 <span className="num">{fmtLevel(n.level)}%</span>
         {row.source !== 'live' ? (
-          <span className="ml-1.5 text-[9.5px] font-medium text-amber">
-            {row.source === 'cached' ? '缓存' : '快照'}
-          </span>
+          <span className="ml-1.5 text-[9.5px] font-medium text-amber">{sourceTag(row)}</span>
         ) : null}
       </span>
       <span className="col-start-2 row-start-1 text-right sm:col-start-3">

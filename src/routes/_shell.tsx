@@ -14,6 +14,15 @@ function Shell() {
   const data = Route.useLoaderData()
   const actionable = data.rows.filter((r) => r.waterTriggered).length
   const lastDate = data.rows.length ? Math.max(...data.rows.map((r) => r.date)) : 0
+  const firstDate = data.rows.length ? Math.min(...data.rows.map((r) => r.date)) : 0
+  /** 不同市场的「最后一根收盘」不是同一天（美股比 A 股晚一个交易日）→ 给区间，
+   *  而不是拿 max 冒充全部分。 */
+  const dateRange =
+    !firstDate || !lastDate
+      ? '—'
+      : firstDate === lastDate
+        ? fmtDate(lastDate).slice(5)
+        : `${fmtDate(firstDate).slice(5)} ~ ${fmtDate(lastDate).slice(5)}`
   const ordered = railRows(data.rows)
   const nonLive = data.rows.filter((r) => r.source !== 'live').length
   const { near } = inboxRows(data.rows)
@@ -26,7 +35,6 @@ function Shell() {
   // （2026-12 dev 实测 10-10 → 12-04）。行级的旧数据由「N 个缓存 / 快照」提示。
   const latest = fetches.length ? fmtDateTime(fetches[fetches.length - 1]) : '—'
   const fresh = latest.slice(5)
-  const dataDate = lastDate ? fmtDate(lastDate).slice(5) : '—'
 
   return (
     <div className="min-h-dvh bg-surface">
@@ -60,9 +68,9 @@ function Shell() {
               aria-hidden="true"
               className={`h-[5px] w-[5px] shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`}
             />
-            数据截至 <span className="num">{dataDate}</span>
+            数据 <span className="num">{dateRange}</span>
             <span className="text-faint">·</span>
-            数据抓取于 <span className="num">{fresh}</span>（北京时间）
+            最新一次抓取 <span className="num">{fresh}</span>（北京时间）
             <span className="text-faint">
               · {nonLive ? `${nonLive} 个缓存 / 快照` : '实时'}
             </span>

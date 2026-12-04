@@ -25,7 +25,7 @@ const checks = [
       // 收件箱：一句话状态 + 只看水位 + 新鲜度
       '触到标定水位',
       '只看水位，不看分位',
-      '数据抓取于',
+      '最新一次抓取',
       '北京时间',
     ],
     ['道琼斯工业', '罗素2000'],
@@ -503,8 +503,16 @@ for (const path of apiPaths) {
   const ok = problems.length === 0
   if (!ok) bad++
   const home = await (await fetch(`${B}/`)).text()
-  const homeOk = home.includes('数据抓取于') && home.includes('北京时间')
+  const homeOk = home.includes('最新一次抓取') && home.includes('北京时间')
   if (!homeOk) bad++
+  // 日期区间：不同市场的末日不是同一天（美股比 A 股晚一个交易日），
+  // 顶栏必须给区间，不能拿 max 冒充全部分。期望值从 /api/all 独立推出。
+  const allDates = [...new Set((await (await fetch(`${B}/api/all`)).json()).indices.map((s) => s.date))].sort()
+  const md = (d) => `${String(d).slice(4, 6)}-${String(d).slice(6, 8)}`
+  const wantRange =
+    allDates.length > 1 ? `${md(allDates[0])} ~ ${md(allDates[allDates.length - 1])}` : md(allDates[0])
+  const rangeOk = home.includes(wantRange)
+  if (!rangeOk) bad++
   console.log(
     (ok ? 'OK  ' : 'FAIL') +
       '  ' +
@@ -515,7 +523,15 @@ for (const path of apiPaths) {
     (homeOk ? 'OK  ' : 'FAIL') +
       '  ' +
       '总览新鲜度行'.padEnd(14) +
-      (homeOk ? ' Hero 显示「数据抓取于 …（北京时间）」' : ' 缺失「数据抓取于 …（北京时间）」'),
+      (homeOk ? ' Hero 显示「数据区间 · 最新一次抓取（北京时间）」' : ' 缺失「最新一次抓取 …（北京时间）」'),
+  )
+  console.log(
+    (rangeOk ? 'OK  ' : 'FAIL') +
+      '  ' +
+      '数据日期区间'.padEnd(14) +
+      (rangeOk
+        ? ` 顶栏显示 ${wantRange}（${allDates.length} 个不同末日）`
+        : ` 顶栏没出现 ${wantRange}，而 /api/all 的末日是 ${allDates.join('、')}`),
   )
 }
 

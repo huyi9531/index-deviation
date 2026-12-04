@@ -36,10 +36,10 @@ function TodayPage() {
       <h1 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.025em] sm:text-[31px]">
         {hit.length > 0 ? (
           <>
-            今天 <span className="num text-steel">{hit.length}</span> 个指数进入水位
+            <span className="num text-steel">{hit.length}</span> 个指数触到标定水位
           </>
         ) : (
-          '今天没有指数进入水位'
+          '现在没有指数触到标定水位'
         )}
       </h1>
       <p className="mt-1.5 text-[12px] leading-relaxed text-muted sm:text-[13.5px]">

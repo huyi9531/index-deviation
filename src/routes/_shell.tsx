@@ -81,7 +81,7 @@ function Shell() {
       </header>
 
       <div className="lg:flex lg:items-start">
-        {/* 左栏：十个指数的常驻列表。今天有几个进入水位，从这里一眼看到。 */}
+        {/* 左栏：十个指数的常驻列表。有几个触到水位，从这里一眼看到。 */}
         <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
           <TodayChip n={actionable} />
           <p className="mb-1.5 mt-[18px] px-3 text-[9.5px] uppercase tracking-[0.12em] text-faint">
@@ -106,7 +106,7 @@ function Shell() {
             to="/"
             className="flex shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
           >
-            <span className="text-[11px] font-semibold">今天</span>
+            <span className="text-[11px] font-semibold">水位</span>
             <span className="num text-[15px] font-semibold leading-none">{actionable}</span>
           </Link>
           {ordered.map((row) => (
@@ -144,7 +144,7 @@ function Shell() {
       </div>
 
       {/* 收件箱的「最近 3 个」在数据为空时也要有去处；这里只给屏幕阅读器一个稳定锚点。 */}
-      <span className="sr-only">最近未进入水位的指数：{near.slice(0, 3).map((r) => r.name).join('、')}</span>
+      <span className="sr-only">还没触到水位的指数：{near.slice(0, 3).map((r) => r.name).join('、')}</span>
     </div>
   )
 }
@@ -155,9 +155,9 @@ function TodayChip({ n }: { n: number }) {
       to="/"
       className="flex w-full items-baseline gap-2 rounded-lg bg-steel-soft px-3 py-2.5 text-left"
     >
-      <span className="text-[12px] font-semibold text-steel">今天</span>
+      <span className="text-[12px] font-semibold text-steel">水位</span>
       <span className="num text-[22px] font-semibold leading-none text-steel">{n}</span>
-      <span className="text-[10.5px] text-steel/80">个进入水位</span>
+      <span className="text-[10.5px] text-steel/80">个</span>
     </Link>
   )
 }

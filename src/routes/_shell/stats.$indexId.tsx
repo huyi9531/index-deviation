@@ -118,7 +118,7 @@ function StatsPage() {
     })
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-5 pb-14 pt-6 sm:px-10 sm:pt-8">
+    <div className="w-full max-w-[1120px] px-4 pb-10 pt-[18px] sm:px-10 sm:pb-11 sm:pt-6">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <Link

@@ -41,7 +41,7 @@ export function Token({
   return (
     <span
       {...rest}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-semibold leading-[1.5] ${map[tone]} ${rest.className ?? ''}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-[10.5px] font-semibold leading-[1.5] ${map[tone]} ${rest.className ?? ''}`}
     >
       <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
       {children}

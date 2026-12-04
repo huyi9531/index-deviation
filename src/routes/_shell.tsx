@@ -31,7 +31,7 @@ function Shell() {
   return (
     <div className="min-h-dvh bg-surface">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
-        <div className="flex h-[46px] items-center gap-3 px-4 lg:h-14 lg:gap-5 lg:px-6">
+        <div className="flex h-[46px] items-center gap-3 px-4 lg:h-14 lg:gap-[18px] lg:px-6">
           <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2.5">
             <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-ink">
               <svg viewBox="0 0 32 32" className="h-3 w-3" aria-hidden="true" focusable="false">
@@ -58,7 +58,7 @@ function Shell() {
           <p className="hidden items-center gap-1.5 whitespace-nowrap text-[11.5px] text-muted lg:flex">
             <span
               aria-hidden="true"
-              className={`h-1 w-1 shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`}
+              className={`h-[5px] w-[5px] shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`}
             />
             数据截至 <span className="num">{dataDate}</span>
             <span className="text-faint">·</span>
@@ -84,7 +84,7 @@ function Shell() {
         {/* 左栏：十个指数的常驻列表。今天有几个进入水位，从这里一眼看到。 */}
         <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
           <TodayChip n={actionable} />
-          <p className="mb-1.5 mt-4 px-3 text-[9.5px] uppercase tracking-[0.12em] text-faint">
+          <p className="mb-1.5 mt-[18px] px-3 text-[9.5px] uppercase tracking-[0.12em] text-faint">
             {INDICES.length} 个指数
           </p>
           {ordered.map((row) => (
@@ -125,7 +125,7 @@ function Shell() {
 
         <main className="min-w-0 flex-1">
           <Outlet />
-          <footer className="mx-auto w-full max-w-[1120px] px-5 pb-10 pt-6 text-[10.5px] leading-relaxed text-faint sm:px-10">
+          <footer className="w-full max-w-[1120px] px-4 pb-10 pt-6 text-[10.5px] leading-relaxed text-faint sm:px-10">
             <p>
               数据来源：{PROVIDER_COVERAGE}。偏离度 = 100 × ln(收盘 ÷ 均线)；
               水位为逐指数标定的历史门槛，非预测。
@@ -168,7 +168,7 @@ function RailRow({ row }: { row: OverviewRow }) {
       to="/i/$indexId"
       params={{ indexId: row.id }}
       activeProps={{ className: 'bg-wash text-ink shadow-[inset_2px_0_0_var(--color-steel)]' }}
-      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-ink-2 hover:bg-wash"
+      className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-ink-2 hover:bg-wash"
     >
       <span className="min-w-0 flex-1 truncate text-[12.5px]">{row.name}</span>
       <span className="num shrink-0 text-[10.5px] text-muted">{fmtPct(displayedDev(row).value)}</span>

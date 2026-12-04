@@ -64,7 +64,7 @@ const TOC = [
 
 function MethodPage() {
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-5 pb-14 pt-6 sm:px-10 sm:pt-8">
+    <div className="w-full max-w-[1120px] px-4 pb-10 pt-[18px] sm:px-10 sm:pb-12 sm:pt-[26px]">
       <div className="grid gap-6 lg:grid-cols-[170px_minmax(0,760px)] lg:gap-12">
         <nav className="flex gap-1 overflow-x-auto border-b border-line pb-2 lg:sticky lg:top-20 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:border-b-0 lg:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TOC.map((t) => (

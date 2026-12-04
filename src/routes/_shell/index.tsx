@@ -29,7 +29,7 @@ function TodayPage() {
   const date = rows.length ? Math.max(...rows.map((r) => r.date)) : 0
 
   return (
-    <div className="mx-auto w-full max-w-[1020px] px-5 py-7 sm:px-10 sm:py-10">
+    <div className="w-full max-w-[1020px] px-4 pb-7 pt-[18px] sm:px-10 sm:pb-9 sm:pt-[30px]">
       <p className="text-[10px] uppercase tracking-[0.13em] text-faint">
         今天 · <span className="num">{fmtDate(date)}</span>
       </p>
@@ -42,7 +42,7 @@ function TodayPage() {
           '今天没有指数进入水位'
         )}
       </h1>
-      <p className="mt-2 text-[12px] leading-relaxed text-muted sm:text-[13.5px]">
+      <p className="mt-1.5 text-[12px] leading-relaxed text-muted sm:text-[13.5px]">
         {hit.length > 0 ? (
           <>
             {worth > 0 ? (
@@ -72,7 +72,7 @@ function TodayPage() {
 
       {hit.length > 0 ? (
         <>
-          <div className="mt-6 border-t border-line">
+          <div className="mt-[26px] border-t border-line">
             <div className="flex items-baseline gap-2.5 pt-3.5 text-[10.5px] uppercase tracking-[0.08em] text-faint">
               <span>需要你注意</span>
               <span className="ml-auto normal-case tracking-normal">证据站得住的在前</span>
@@ -83,7 +83,7 @@ function TodayPage() {
           </div>
 
           {near.length > 0 ? (
-            <div className="mt-5">
+            <div className="mt-[22px]">
               <div className="flex items-baseline gap-2.5 text-[10.5px] uppercase tracking-[0.08em] text-faint">
                 <span>还没进入，但最近</span>
                 <span className="ml-auto normal-case tracking-normal">距最近一条水位</span>

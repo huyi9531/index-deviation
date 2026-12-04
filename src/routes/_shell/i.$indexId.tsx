@@ -152,7 +152,7 @@ function DetailPage() {
       : null
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-5 pb-12 pt-6 sm:px-10 sm:pt-8">
+    <div className="w-full max-w-[1120px] px-4 pb-8 pt-[18px] sm:px-10 sm:pb-10 sm:pt-6">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-[0.13em] text-faint">指数详情</p>

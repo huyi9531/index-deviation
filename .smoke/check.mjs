@@ -286,8 +286,9 @@ for (const path of apiPaths) {
  * 「还没进入，但最近」按离水位距离升序，且与从 `/api/all` 独立算出的最近 3 个一致。
  *
  * 这里不依赖 class 名与温度文案：改版式不该让断言失效。
- * 判据只看 data-trigger-* / data-near-* 属性。距离用 `|dev − threshold|`（pp），
- * 与页面把价格距离换算成 pp 的口径同序；阈值取 `flags` 里的 dev60 / dev200 两档。
+ * 判据只看 data-trigger-* / data-near-* 属性。距离用**价格口径**
+ * （`exp(threshold − value) − 1`，即「还需跌多少 %」），与详情页逐字一致；
+ * 阈值取 `flags` 里的 dev60 / dev200 两档。
  */
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()
@@ -341,10 +342,13 @@ for (const path of apiPaths) {
     problems.push(`最近列表未按距离升序：${near.map((r) => `${r.name}=${r.gap}`).join(' ')}`)
   }
 
+  // 距离用**价格口径**：从阈值的偏离度反解出「还需跌多少 %」，
+  // 与详情页的「还需跌 x.x%」同一个定义（exp(Δdev) − 1）。
+  // 不是抄页面里的数：期望值只依赖 /api/all 的 flags。
   const gapOf = (s) => {
     const gaps = (s.flags ?? [])
       .filter((f) => (f.key === 'dev60' || f.key === 'dev200') && f.threshold !== null)
-      .map((f) => Math.abs(f.value - f.threshold))
+      .map((f) => Math.abs((Math.exp((f.threshold - f.value) / 100) - 1) * 100))
     return gaps.length ? Math.min(...gaps) : Number.POSITIVE_INFINITY
   }
   const expected = allJson.indices
@@ -353,10 +357,18 @@ for (const path of apiPaths) {
     .filter((r) => Number.isFinite(r.gap))
     .sort((a, b) => a.gap - b.gap)
     .slice(0, 3)
-    .map((r) => r.name)
   const shown = near.slice(0, 3).map((r) => r.name)
-  if (expected.join('|') !== shown.join('|')) {
-    problems.push(`最近 3 个应为 [${expected.join('、')}]，页面显示 [${shown.join('、')}]`)
+  if (expected.map((r) => r.name).join('|') !== shown.join('|')) {
+    problems.push(`最近 3 个应为 [${expected.map((r) => r.name).join('、')}]，页面显示 [${shown.join('、')}]`)
+  }
+  // 数字也要对：页面显示的价格距离必须等于由 flags 反解出的值（容差 0.06，
+  // 因为页面按 toFixed(1) 渲染、API 的偏离度保留两位）。
+  for (const row of near) {
+    const want = expected.find((e) => e.name === row.name)
+    if (!want) continue
+    if (!Number.isFinite(row.gap) || Math.abs(row.gap - want.gap) > 0.06) {
+      problems.push(`${row.name} 显示还需跌 ${row.gap}%，按 flags 应为 ${want.gap.toFixed(2)}%`)
+    }
   }
 
   const ok = problems.length === 0

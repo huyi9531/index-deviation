@@ -81,8 +81,14 @@ export interface NearestWater {
   key: 'dev60' | 'dev200'
   /** 该水位的偏离度阈值（%） */
   level: number
-  /** 当前还差多少个百分点（pp），恒为正 */
-  gapPp: number
+  /**
+   * 到该水位还需下跌多少（**价格 %**，恒为正）。
+   *
+   * 2026-12 从「偏离度差（pp）」换成价格口径：同一个距离在详情页写「还需跌 4.5%」、
+   * 在收件箱写「4.64pp」，两个数字都对但读者会以为有一个是错的；而且 `pp` 在本站
+   * 还用于「超额 / 胜率差」，一词两义。价格口径与详情页逐字一致，比 pp 更适合直接比较。
+   */
+  gapPct: number
 }
 
 /**
@@ -106,13 +112,13 @@ export function nearestWater(row: OverviewRow): NearestWater | null {
   return {
     key: best.key,
     level: actionLevel ?? round2(best.dev + dDev),
-    gapPp: round2(Math.abs(dDev)),
+    gapPct: round2(Math.abs(best.to)),
   }
 }
 
 function gapOrInfinity(row: OverviewRow): number {
   const near = nearestWater(row)
-  return near === null ? Number.POSITIVE_INFINITY : near.gapPp
+  return near === null ? Number.POSITIVE_INFINITY : near.gapPct
 }
 
 /** 水位阈值按整数显示（-8 而不是 -8.0），极端小数值保留一位。 */

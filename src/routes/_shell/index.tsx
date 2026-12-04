@@ -106,7 +106,7 @@ function TodayPage() {
             <div className="mt-[22px]">
               <div className="flex items-baseline gap-2.5 text-[10.5px] uppercase tracking-[0.08em] text-faint">
                 <span>还没进入，但最近</span>
-                <span className="ml-auto normal-case tracking-normal">距最近一条水位</span>
+                <span className="ml-auto normal-case tracking-normal">还需跌</span>
               </div>
               <div className="mt-0.5">
                 {near.slice(0, 3).map((row) => (
@@ -132,7 +132,10 @@ function TodayPage() {
                   className="border-b border-line pb-0.5 text-[12px] text-ink-2 hover:text-ink"
                 >
                   {row.name}
-                  {n ? <span className="num ml-2 text-muted">{n.gapPp.toFixed(2)}pp</span> : null}
+                  {n ? (
+                    <span className="ml-2 text-[10.5px] text-faint">还需跌</span>
+                  ) : null}
+                  {n ? <span className="num ml-1 text-muted">{n.gapPct.toFixed(1)}%</span> : null}
                 </Link>
               )
             })}
@@ -225,8 +228,8 @@ function NearRow({ row }: { row: OverviewRow }) {
       params={{ indexId: row.id }}
       data-near-row=""
       data-near-name={row.name}
-      data-near-gap={n.gapPp.toFixed(2)}
-      className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line px-0.5 py-2 text-ink-2 hover:bg-wash sm:grid-cols-[1fr_190px_70px_14px] sm:py-[9px]"
+      data-near-gap={n.gapPct.toFixed(2)}
+      className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line px-0.5 py-2 text-ink-2 hover:bg-wash sm:grid-cols-[1fr_190px_84px_14px] sm:py-[9px]"
     >
       <span className="text-[12.5px]">{row.name}</span>
       <span className="text-[10.5px] text-muted sm:text-[11px]">
@@ -236,8 +239,8 @@ function NearRow({ row }: { row: OverviewRow }) {
         ) : null}
       </span>
       <span className="col-start-2 row-start-1 text-right sm:col-start-3">
-        <span className="num text-[12px] text-ink">{n.gapPp.toFixed(2)}</span>
-        <span className="ml-0.5 text-[9px] text-faint">pp</span>
+        <span className="num text-[12px] text-ink">{n.gapPct.toFixed(1)}</span>
+        <span className="ml-0.5 text-[9px] text-faint">%</span>
       </span>
       <span aria-hidden="true" className="hidden text-right text-[16px] text-faint sm:block">
         ›

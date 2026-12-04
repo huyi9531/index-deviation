@@ -38,12 +38,12 @@
   /* 文字：墨色，灰阶带一点暖 */
   --color-ink: #17181a;
   --color-ink-2: #3f4247;
-  --color-muted: #777b80;
+  --color-muted: #6b6f74;
   --color-faint: #9b9e9f;
 
   /* 语义色：钢蓝 = 信号 / 60 日线 / 可操作；琥珀只留给证据薄弱 / 缓存 / 回溯段。
      200 日线改用墨色，避免「数据」和「动作」穿同一件衣服。 */
-  --color-amber: #a35a1c;
+  --color-amber: #96501a;
   --color-amber-soft: #f7ecdf;
   --color-steel: #1f5096;
   --color-steel-soft: #e8eef8;
@@ -93,7 +93,8 @@
   letter-spacing: 0.07em;
   text-transform: uppercase;
   font-weight: 600;
-  color: var(--color-faint);
+  /* 这是「这一格是什么」的标签，属于业务文字，不能用 faint（2.6:1） */
+  color: var(--color-muted);
 }
 
 /* 面板阴影：近乎贴纸，只留一点点空气感 */

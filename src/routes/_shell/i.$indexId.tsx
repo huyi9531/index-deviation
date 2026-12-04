@@ -164,12 +164,12 @@ function DetailPage() {
     <div className="w-full max-w-[1120px] px-4 pb-8 pt-[18px] sm:px-10 sm:pb-10 sm:pt-6">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <p className="text-micro uppercase tracking-[0.13em] text-faint">指数详情</p>
+          <p className="text-micro uppercase tracking-[0.13em] text-muted">指数详情</p>
           <h1 className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
             <span className="text-[24px] font-semibold leading-tight tracking-[-0.025em] sm:text-hero">
               {d.meta.name}
             </span>
-            <span className="num text-small font-normal text-faint">
+            <span className="num text-small font-normal text-muted">
               {def.ticker} · {def.enName}
             </span>
             <span className="rounded-[3px] border border-line px-1.5 py-0 text-micro text-muted">
@@ -193,7 +193,7 @@ function DetailPage() {
           </Link>
           <ChartLink indexId={def.id} />
           <span className="num text-small text-ink">
-            <span className="mr-0.5 text-micro text-faint">{currencySymbol(d.meta.currency)}</span>
+            <span className="mr-0.5 text-micro text-muted">{currencySymbol(d.meta.currency)}</span>
             {fmtPoint(status.close, status.close < 100 ? 2 : 0)}
           </span>
         </div>
@@ -221,7 +221,7 @@ function DetailPage() {
                 : `未进入水位 · 距 ${sideLabel} 日 ${level === null ? '—' : `${fmtLevel(level)}%`} 还需跌 ${Math.abs(move ?? 0).toFixed(1)}%`}
         </h2>
         {gradeText ? <span className="text-small text-muted">证据：{gradeText}</span> : null}
-        <span className="text-micro text-faint sm:ml-auto">
+        <span className="text-micro text-muted sm:ml-auto">
           <span className="num">{fmtDateTime(d.meta.fetchedAt)}</span> · {d.meta.provider}
           {d.meta.source === 'live' ? '' : d.meta.source === 'cached' ? ' · 缓存' : ' · 快照'}
         </span>
@@ -382,7 +382,7 @@ function DetailPage() {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-micro uppercase tracking-[0.1em] text-faint">时代</span>
+        <span className="text-micro uppercase tracking-[0.1em] text-muted">时代</span>
         <Segmented<EraId>
           compact
           options={eras.map((e) => ({ id: e.id, label: e.label, hint: e.note }))}
@@ -396,7 +396,7 @@ function DetailPage() {
           }
         />
         {Number.isFinite(world60) ? (
-          <span className="text-micro text-faint">
+          <span className="text-micro text-muted">
             常态 60 日 {fmtProb(world60)}
           </span>
         ) : null}
@@ -433,7 +433,7 @@ function Metric({
     tone === 'up' ? 'text-up' : tone === 'down' ? 'text-down' : accent ? 'text-steel' : 'text-ink'
   return (
     <div {...rest}>
-      <p className="text-micro uppercase tracking-[0.06em] text-faint">{label}</p>
+      <p className="text-micro uppercase tracking-[0.06em] text-muted">{label}</p>
       <p className={`num mt-1 text-kpi font-medium tracking-[-0.02em] ${color}`}>
         {value}
       </p>

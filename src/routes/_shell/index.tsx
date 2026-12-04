@@ -44,7 +44,7 @@ function TodayPage() {
 
   return (
     <div className="w-full max-w-[1020px] px-4 pb-7 pt-[18px] sm:px-10 sm:pb-9 sm:pt-[30px]">
-      <p className="text-micro uppercase tracking-[0.13em] text-faint">
+      <p className="text-micro uppercase tracking-[0.13em] text-muted">
         今天 · <span className="num">{fmtDate(date)}</span>
       </p>
       <h1 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.025em] sm:text-hero">
@@ -62,11 +62,11 @@ function TodayPage() {
             {worth > 0 ? (
               <b className="font-semibold text-ink">{worth} 个值得关注</b>
             ) : null}
-            {worth > 0 && weak > 0 ? <span className="mx-2 text-faint">·</span> : null}
+            {worth > 0 && weak > 0 ? <span className="mx-2 text-muted">·</span> : null}
             {weak > 0 ? (
               <b className="font-semibold text-amber">{weak} 个证据薄弱</b>
             ) : null}
-            <span className="mx-2 text-faint">·</span>
+            <span className="mx-2 text-muted">·</span>
           </>
         ) : null}
         只看水位，不看分位
@@ -93,7 +93,7 @@ function TodayPage() {
       {hit.length > 0 ? (
         <>
           <div className="mt-[26px] border-t border-line">
-            <div className="flex items-baseline gap-2.5 pt-3.5 text-micro uppercase tracking-[0.08em] text-faint">
+            <div className="flex items-baseline gap-2.5 pt-3.5 text-micro uppercase tracking-[0.08em] text-muted">
               <span>已到标定水位</span>
             </div>
             {hit.map((row) => (
@@ -103,7 +103,7 @@ function TodayPage() {
 
           {near.length > 0 ? (
             <div className="mt-[22px]">
-              <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-faint">
+              <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-muted">
                 <span>还没进入，但最近</span>
                 <span className="ml-auto normal-case tracking-normal">还需跌</span>
               </div>
@@ -132,7 +132,7 @@ function TodayPage() {
                 >
                   {row.name}
                   {n ? (
-                    <span className="ml-2 text-micro text-faint">还需跌</span>
+                    <span className="ml-2 text-micro text-muted">还需跌</span>
                   ) : null}
                   {n ? <span className="num ml-1 text-muted">{n.gapPct.toFixed(1)}%</span> : null}
                 </Link>
@@ -142,7 +142,7 @@ function TodayPage() {
         </div>
       )}
 
-      <p className="mt-8 border-t border-line pt-3.5 text-micro leading-relaxed text-faint">
+      <p className="mt-8 border-t border-line pt-3.5 text-micro leading-relaxed text-muted">
         水位成立 ≠ 今天必涨。证据级别在详情页。
         <Link to="/method" className="ml-1 text-muted underline decoration-line hover:text-ink">
           怎么看这些数
@@ -212,10 +212,10 @@ function TriggerRow({ row }: { row: OverviewRow }) {
         <span className="num block text-body font-medium text-ink sm:text-lead">
           {fmtPct(dev)}
         </span>
-        <span className="block text-micro text-faint">当前 · {sideLabel} 日</span>
+        <span className="block text-micro text-muted">当前 · {sideLabel} 日</span>
       </span>
 
-      <span aria-hidden="true" className="hidden text-right text-kpi text-faint sm:block">
+      <span aria-hidden="true" className="hidden text-right text-kpi text-muted sm:block">
         ›
       </span>
     </Link>
@@ -245,7 +245,7 @@ function NearRow({ row }: { row: OverviewRow }) {
       <span className="col-start-2 row-start-1 text-right sm:col-start-3">
         <span className="num text-small text-ink">{n.gapPct.toFixed(1)}%</span>
       </span>
-      <span aria-hidden="true" className="hidden text-right text-title text-faint sm:block">
+      <span aria-hidden="true" className="hidden text-right text-title text-muted sm:block">
         ›
       </span>
     </Link>

@@ -114,8 +114,10 @@ export function Segmented<T extends string>({
             aria-selected={active}
             title={o.hint}
             onClick={() => onChange(o.id)}
-            className={`rounded transition-colors ${
-              compact ? 'px-2 py-1 text-micro' : 'px-3 py-1.5 text-small'
+            className={`inline-flex items-center justify-center rounded transition-colors ${
+              // min-h-8：390px 上分段控件是切 200/60 日线与时代的主路径，
+              // 24.8px 高的命中区太窄；min-h 只撑高盒子，不改变桌面上的视觉密度。
+              compact ? 'min-h-8 px-2 py-1 text-micro' : 'min-h-8 px-3 py-1.5 text-small'
             } ${
               active
                 ? 'bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(23,24,26,0.06)]'
@@ -180,7 +182,7 @@ export function HScroll({ children }: { children: ReactNode }) {
       </div>
       <p
         aria-hidden
-        className={`mt-2 text-small text-faint transition-opacity ${
+        className={`mt-2 text-small text-muted transition-opacity ${
           scrollable ? 'opacity-100' : 'opacity-0'
         }`}
       >

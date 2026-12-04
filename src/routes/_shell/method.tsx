@@ -71,7 +71,7 @@ function MethodPage() {
             <a
               key={t.id}
               href={`#${t.id}`}
-              className="shrink-0 whitespace-nowrap border-b-2 border-transparent px-1.5 py-1 text-small text-muted hover:text-ink lg:border-b-0 lg:border-l-2 lg:border-transparent lg:px-0 lg:pl-2.5 lg:py-1"
+              className="flex min-h-8 shrink-0 items-center whitespace-nowrap border-b-2 border-transparent px-1.5 py-1 text-small text-muted hover:text-ink lg:min-h-0 lg:border-b-0 lg:border-l-2 lg:border-transparent lg:px-0 lg:pl-2.5 lg:py-1"
             >
               {t.label}
             </a>
@@ -79,7 +79,7 @@ function MethodPage() {
         </nav>
 
         <div className="min-w-0">
-          <p className="text-micro uppercase tracking-[0.16em] text-faint">Method &amp; Data</p>
+          <p className="text-micro uppercase tracking-[0.16em] text-muted">Method &amp; Data</p>
           <h1 className="mt-2 text-hero font-semibold leading-tight tracking-[-0.02em]">
             这个看板只做一件事
           </h1>
@@ -271,10 +271,10 @@ function MethodPage() {
           <table className="w-full min-w-[560px] border-collapse text-body">
             <thead>
               <tr className="border-b border-line bg-surface-2 text-left">
-                <th className="px-4 py-2.5 font-medium text-faint">指数</th>
-                <th className="px-4 py-2.5 font-medium text-faint">偏离度信号（水位）</th>
-                <th className="px-4 py-2.5 font-medium text-faint">等频的纯跌幅信号</th>
-                <th className="px-4 py-2.5 font-medium text-faint">差值</th>
+                <th className="px-4 py-2.5 font-medium text-muted">指数</th>
+                <th className="px-4 py-2.5 font-medium text-muted">偏离度信号（水位）</th>
+                <th className="px-4 py-2.5 font-medium text-muted">等频的纯跌幅信号</th>
+                <th className="px-4 py-2.5 font-medium text-muted">差值</th>
               </tr>
             </thead>
             <tbody>
@@ -299,7 +299,7 @@ function MethodPage() {
                     {r[4]} → {r[5]}
                   </td>
                   <td
-                    className={`num px-4 py-2.5 font-medium ${Number.parseFloat(r[6]) > 0 ? 'text-up' : 'text-faint'}`}
+                    className={`num px-4 py-2.5 font-medium ${Number.parseFloat(r[6]) > 0 ? 'text-up' : 'text-muted'}`}
                   >
                     {r[6]}
                   </td>
@@ -315,7 +315,7 @@ function MethodPage() {
           <p>
             <RichText text="⚠️ 两个读法上的限制：① 匹配方式是让两个信号的**独立信号数**尽量接近，所以对触发极频繁的指数（如中证A500 的水位在 20 年里出现 141 段），匹配出的纯跌幅阈值会松到接近「没涨」—— 那种情况下这张表只能说明「两者都没优势」，不能说明偏离度更好；② 两者高度相关，差值很小的时候不宜过度解读。" />
           </p>
-          <p className="text-faint">
+          <p className="text-muted">
             数据截止 2026-09-22。重跑：<span className="num">node .smoke/contrast.mjs</span>
           </p>
         </div>
@@ -390,7 +390,7 @@ function MethodPage() {
           ))}
         </ul>
         <Divider className="my-5" />
-        <p className="text-small text-faint">
+        <p className="text-small text-muted">
           本看板为研究与教学用途，所有内容不构成任何投资建议。
         </p>
       </Card>

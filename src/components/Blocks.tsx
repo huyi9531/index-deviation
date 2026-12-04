@@ -30,12 +30,12 @@ export function ExtremesTable({
         <table className="w-full min-w-[560px] border-collapse text-body">
           <thead>
             <tr className="border-b border-line text-left">
-              <th className="py-2.5 pr-3 font-medium text-faint">日期</th>
-              <th className="py-2.5 pr-3 text-right font-medium text-faint">点位</th>
-              <th className="py-2.5 pr-3 text-right font-medium text-faint">200 日偏离</th>
-              <th className="py-2.5 pr-3 text-right font-medium text-faint">之后 20 日</th>
-              <th className="py-2.5 pr-3 text-right font-medium text-faint">之后 60 日</th>
-              <th className="py-2.5 text-right font-medium text-faint">回到均线</th>
+              <th className="py-2.5 pr-3 font-medium text-muted">日期</th>
+              <th className="py-2.5 pr-3 text-right font-medium text-muted">点位</th>
+              <th className="py-2.5 pr-3 text-right font-medium text-muted">200 日偏离</th>
+              <th className="py-2.5 pr-3 text-right font-medium text-muted">之后 20 日</th>
+              <th className="py-2.5 pr-3 text-right font-medium text-muted">之后 60 日</th>
+              <th className="py-2.5 text-right font-medium text-muted">回到均线</th>
             </tr>
           </thead>
           <tbody>
@@ -63,7 +63,7 @@ export function ExtremesTable({
           </tbody>
         </table>
       </div>
-      <p className="mt-4 text-small leading-relaxed text-faint">
+      <p className="mt-4 text-small leading-relaxed text-muted">
         {mode === 'low'
           ? '极值之间至少间隔 60 个交易日，避免同一次下跌被重复计入。「回到均线」指偏离度回到 ±1% 以内所需交易日。'
           : '长期向上的指数，横盘等均线追上来也算复归。'}

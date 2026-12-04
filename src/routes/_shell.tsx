@@ -40,7 +40,7 @@ function Shell() {
     <div className="min-h-dvh bg-surface">
       <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
         <div className="flex h-[46px] items-center gap-3 px-4 lg:h-14 lg:gap-[18px] lg:px-6">
-          <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2.5">
+          <Link to="/" className="flex min-h-8 min-w-0 shrink-0 items-center gap-2.5">
             <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-ink">
               <svg viewBox="0 0 32 32" className="h-3 w-3" aria-hidden="true" focusable="false">
                 <path
@@ -57,7 +57,7 @@ function Shell() {
               <b className="whitespace-nowrap text-small font-semibold tracking-[-0.01em] lg:text-body">
                 指数偏离度监控
               </b>
-              <span className="hidden text-micro uppercase tracking-[0.17em] text-faint lg:block">
+              <span className="hidden text-micro uppercase tracking-[0.17em] text-muted lg:block">
                 Deviation Monitor
               </span>
             </span>
@@ -69,15 +69,15 @@ function Shell() {
               className={`h-[5px] w-[5px] shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`}
             />
             数据 <span className="num">{dateRange}</span>
-            <span className="text-faint">·</span>
+            <span className="text-muted">·</span>
             最新一次抓取 <span className="num">{fresh}</span>（北京时间）
-            <span className="text-faint">
+            <span className="text-muted">
               · {nonLive ? `${nonLive} 个缓存 / 快照` : '实时'}
             </span>
           </p>
 
           <div className="ml-auto flex items-center gap-3 text-small text-muted lg:gap-4 lg:text-small">
-            <Link to="/method" className="whitespace-nowrap hover:text-ink">
+            <Link to="/method" className="inline-flex h-8 items-center whitespace-nowrap hover:text-ink">
               方法与数据
             </Link>
             <span className="hidden h-3 w-px bg-line lg:block" />
@@ -92,7 +92,7 @@ function Shell() {
         {/* 左栏：十个指数的常驻列表。有几个触到水位，从这里一眼看到。 */}
         <aside className="hidden w-[248px] shrink-0 border-r border-line px-3 py-3.5 lg:sticky lg:top-14 lg:block lg:h-[calc(100dvh-56px)] lg:overflow-y-auto">
           <TodayChip n={actionable} />
-          <p className="mb-1.5 mt-[18px] px-3 text-micro uppercase tracking-[0.12em] text-faint">
+          <p className="mb-1.5 mt-[18px] px-3 text-micro uppercase tracking-[0.12em] text-muted">
             {INDICES.length} 个指数
           </p>
           {ordered.map((row) => (
@@ -102,7 +102,7 @@ function Shell() {
             <Link to="/method" className="text-small text-muted hover:text-ink">
               方法与数据
             </Link>
-            <span className="num ml-auto text-micro text-faint">
+            <span className="num ml-auto text-micro text-muted">
               {lastDate ? `${String(lastDate).slice(4, 6)}-${String(lastDate).slice(6, 8)}` : '—'}
             </span>
           </div>
@@ -112,7 +112,7 @@ function Shell() {
         <nav className="sticky top-[46px] z-20 flex h-12 items-center gap-1 overflow-x-auto border-b border-line bg-surface px-2.5 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
+            className="flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-steel-soft px-2 py-1 text-steel"
           >
             <span className="text-small font-semibold">水位</span>
             <span className="num text-lead font-semibold leading-none">{actionable}</span>
@@ -123,7 +123,7 @@ function Shell() {
               to="/i/$indexId"
               params={{ indexId: row.id }}
               activeProps={{ className: 'bg-wash text-ink' }}
-              className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-small text-ink-2"
+              className="flex min-h-8 shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-small text-ink-2"
             >
               {row.name}
               <StatusDot status={railStatus(row)} />
@@ -133,7 +133,7 @@ function Shell() {
 
         <main className="min-w-0 flex-1">
           <Outlet />
-          <footer className="w-full max-w-[1120px] px-4 pb-10 pt-6 text-micro leading-relaxed text-faint sm:px-10">
+          <footer className="w-full max-w-[1120px] px-4 pb-10 pt-6 text-micro leading-relaxed text-muted sm:px-10">
             <p>
               数据来源：{PROVIDER_COVERAGE}。偏离度 = 100 × ln(收盘 ÷ 均线)；
               水位为逐指数标定的历史门槛，非预测。
@@ -184,7 +184,7 @@ function RailRow({ row }: { row: OverviewRow }) {
       <span className="min-w-0 flex-1 truncate text-body">{row.name}</span>
       <span className="num shrink-0 text-micro text-muted">{fmtPct(dev.value)}</span>
       <span
-        className="shrink-0 text-micro text-faint"
+        className="shrink-0 text-micro text-muted"
         title={dev.key === 'dev60' ? '60 日偏离度' : '200 日偏离度'}
       >
         {dev.key === 'dev60' ? '60' : '200'}

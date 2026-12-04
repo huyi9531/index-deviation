@@ -482,7 +482,7 @@ export function TimeSeriesChart({
       </div>
 
       {footnote ? (
-        <p className="mt-2 text-small leading-relaxed text-faint">{footnote}</p>
+        <p className="mt-2 text-small leading-relaxed text-muted">{footnote}</p>
       ) : null}
     </div>
   )

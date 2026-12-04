@@ -132,12 +132,12 @@ function StatsPage() {
           >
             ← 回到 {def.name} 详情
           </Link>
-          <p className="mt-3 text-micro uppercase tracking-[0.13em] text-faint">历史证据</p>
+          <p className="mt-3 text-micro uppercase tracking-[0.13em] text-muted">历史证据</p>
           <h1 className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
             <span className="text-[24px] font-semibold leading-tight tracking-[-0.02em] sm:text-hero">
               {stats.meta.name}
             </span>
-            <span className="num text-micro text-faint">
+            <span className="num text-micro text-muted">
               {MA_LABEL[ma]}
               {level === null ? '' : ` · ${fmtLevel(level)}% 水位`}
             </span>
@@ -263,17 +263,17 @@ function StatsPage() {
 
       <div className="mt-7 border-t border-line pt-4">
         <div className="flex flex-wrap items-baseline gap-x-2.5">
-          <span className="text-micro uppercase tracking-[0.08em] text-faint">
+          <span className="text-micro uppercase tracking-[0.08em] text-muted">
             阈值表 · {sideLabel}线
           </span>
-          <span className="ml-auto text-micro text-faint">
+          <span className="ml-auto text-micro text-muted">
             超额 = 60 日胜率 − 常态 {fmtProb(base60)}
           </span>
         </div>
         <div className="thin-scroll mt-1 overflow-x-auto">
           <table className="w-full min-w-[520px] border-collapse text-small">
             <thead>
-              <tr className="border-b border-line text-micro uppercase tracking-[0.06em] text-faint">
+              <tr className="border-b border-line text-micro uppercase tracking-[0.06em] text-muted">
                 <th className="py-2 pr-2 text-left font-medium">阈值</th>
                 <th className="px-2 py-2 text-right font-medium">独立信号</th>
                 <th className="px-2 py-2 text-right font-medium">60 日胜率</th>
@@ -293,7 +293,7 @@ function StatsPage() {
                     </td>
                     <td className="num px-2 py-1.5 text-right text-muted">{fmtInt(r.episodes)}</td>
                     <td className="num px-2 py-1.5 text-right text-ink-2">{fmtProb(r.win)}</td>
-                    <td className={`num py-1.5 pl-2 text-right ${r.ex !== null && r.ex > 0 ? 'text-steel' : 'text-faint'}`}>
+                    <td className={`num py-1.5 pl-2 text-right ${r.ex !== null && r.ex > 0 ? 'text-steel' : 'text-muted'}`}>
                       {fmtExcess(r.ex)}
                     </td>
                   </tr>
@@ -302,7 +302,7 @@ function StatsPage() {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-micro leading-relaxed text-faint">
+        <p className="mt-2 text-micro leading-relaxed text-muted">
           阈值只在出现独立信号时计算；没有样本的档位不进入表格。
         </p>
       </div>
@@ -310,15 +310,15 @@ function StatsPage() {
       {level !== null ? (
       <div className="mt-6 border-t border-line pt-4">
         <div className="flex flex-wrap items-baseline gap-x-2.5">
-          <span className="text-micro uppercase tracking-[0.08em] text-faint">
+          <span className="text-micro uppercase tracking-[0.08em] text-muted">
             时代表 · {sideLabel} ≤ {fmtLevel(level)}%
           </span>
-          <span className="ml-auto text-micro text-faint">20 日胜率 / 60 日胜率 · 独立信号</span>
+          <span className="ml-auto text-micro text-muted">20 日胜率 / 60 日胜率 · 独立信号</span>
         </div>
         <div className="thin-scroll mt-1 overflow-x-auto">
           <table className="w-full min-w-[560px] border-collapse text-small">
             <thead>
-              <tr className="border-b border-line text-micro uppercase tracking-[0.06em] text-faint">
+              <tr className="border-b border-line text-micro uppercase tracking-[0.06em] text-muted">
                 <th className="py-2 pr-2 text-left font-medium">时期</th>
                 <th className="px-2 py-2 text-left font-medium">区间</th>
                 <th className="px-2 py-2 text-right font-medium">n</th>
@@ -339,7 +339,7 @@ function StatsPage() {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-micro leading-relaxed text-faint">
+        <p className="mt-2 text-micro leading-relaxed text-muted">
           分段按市场各自定义；起点早于数据起点的分段会自动隐藏。
         </p>
       </div>
@@ -388,7 +388,7 @@ function StatsPage() {
         </ul>
       </details>
 
-      <p className="mt-6 text-micro leading-relaxed text-faint">
+      <p className="mt-6 text-micro leading-relaxed text-muted">
         样本外翻负的格子照旧参与触发，只是标签写「证据薄弱」。
         <Link to="/method" className="ml-1 text-muted underline decoration-line hover:text-ink">
           口径与局限
@@ -418,7 +418,7 @@ function Num({
       >
         {value}
       </b>
-      <span className="mt-0.5 block text-micro text-faint">{label}</span>
+      <span className="mt-0.5 block text-micro text-muted">{label}</span>
     </div>
   )
 }
@@ -434,7 +434,7 @@ function EvidenceCard({
 }) {
   return (
     <section className="border-t border-line pt-3">
-      <p className="text-micro uppercase tracking-[0.1em] text-faint">{kicker}</p>
+      <p className="text-micro uppercase tracking-[0.1em] text-muted">{kicker}</p>
       <h3 className="mt-0.5 text-body font-semibold">{title}</h3>
       <div className="mt-2">{children}</div>
     </section>

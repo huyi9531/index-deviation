@@ -13,7 +13,7 @@ function pickBase(baseline: BaselineStat[] | undefined, days: number): number {
 
 /** 收益数值：正值红、负值绿（中文市场习惯） */
 export function ReturnText({ v, digits = 2 }: { v: number; digits?: number }) {
-  if (!Number.isFinite(v)) return <span className="text-faint">—</span>
+  if (!Number.isFinite(v)) return <span className="text-muted">—</span>
   const cls = v > 0 ? 'text-up' : v < 0 ? 'text-down' : 'text-muted'
   return <span className={`num ${cls}`}>{fmtPct(v * 100, digits)}</span>
 }
@@ -61,14 +61,14 @@ export function DenseThresholdTable({
       <table className="w-full min-w-[400px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
-            <th className="py-2.5 pr-3 whitespace-nowrap font-medium text-faint">触发条件</th>
-            <th className="py-2.5 pr-3 text-right whitespace-nowrap font-medium text-faint">
+            <th className="py-2.5 pr-3 whitespace-nowrap font-medium text-muted">触发条件</th>
+            <th className="py-2.5 pr-3 text-right whitespace-nowrap font-medium text-muted">
               独立信号
             </th>
             {horizons.map((h) => (
               <th
                 key={h}
-                className="py-2.5 pr-2 text-right whitespace-nowrap font-medium text-faint sm:pl-3"
+                className="py-2.5 pr-2 text-right whitespace-nowrap font-medium text-muted sm:pl-3"
               >
                 {h} 日
               </th>
@@ -78,10 +78,10 @@ export function DenseThresholdTable({
         <tbody>
           {baseline?.length ? (
             <tr className="border-b border-line/60 bg-surface-2/60">
-              <td className="py-2 whitespace-nowrap text-faint">常态（不设条件）</td>
-              <td className="py-2 pr-3 text-right text-faint">—</td>
+              <td className="py-2 whitespace-nowrap text-muted">常态（不设条件）</td>
+              <td className="py-2 pr-3 text-right text-muted">—</td>
               {horizons.map((h) => (
-                <td key={h} className="num py-2 pr-2 text-right text-faint sm:pl-3">
+                <td key={h} className="num py-2 pr-2 text-right text-muted sm:pl-3">
                   {fmtProb(baseOf(h))}
                 </td>
               ))}
@@ -106,7 +106,7 @@ export function DenseThresholdTable({
                   const stat = pick(row, h)
                   if (empty || !stat || !Number.isFinite(stat.winRate)) {
                     return (
-                      <td key={h} className="py-2 pr-2 text-right text-faint sm:pl-3">
+                      <td key={h} className="py-2 pr-2 text-right text-muted sm:pl-3">
                         —
                       </td>
                     )
@@ -178,15 +178,15 @@ export function ThresholdTable({
       <table className="w-full min-w-[640px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
-            <th className="py-2 pr-4 font-medium text-faint">触发条件</th>
-            <th className="py-2 pr-4 text-right font-medium text-faint">样本天数</th>
-            <th className="py-2 pr-4 text-right font-medium text-faint">独立信号</th>
+            <th className="py-2 pr-4 font-medium text-muted">触发条件</th>
+            <th className="py-2 pr-4 text-right font-medium text-muted">样本天数</th>
+            <th className="py-2 pr-4 text-right font-medium text-muted">独立信号</th>
             {horizons.map((h) => (
               <Fragment key={h}>
-                <th className="py-2 pr-4 text-right font-medium text-faint">
+                <th className="py-2 pr-4 text-right font-medium text-muted">
                   {h} 日胜率
                 </th>
-                <th className="py-2 pr-4 text-right font-medium text-faint">
+                <th className="py-2 pr-4 text-right font-medium text-muted">
                   {h} 日均值
                 </th>
               </Fragment>
@@ -196,15 +196,15 @@ export function ThresholdTable({
         <tbody>
           {baseline?.length ? (
             <tr className="border-b-2 border-line bg-surface-2/70">
-              <td className="py-2.5 pr-4 whitespace-nowrap font-medium text-faint">
+              <td className="py-2.5 pr-4 whitespace-nowrap font-medium text-muted">
                 常态（不设条件）
               </td>
-              <td className="py-2.5 pr-4 text-right text-faint">—</td>
-              <td className="py-2.5 pr-4 text-right text-faint">—</td>
+              <td className="py-2.5 pr-4 text-right text-muted">—</td>
+              <td className="py-2.5 pr-4 text-right text-muted">—</td>
               {horizons.map((h) => (
                 <Fragment key={h}>
-                  <td className="num py-2.5 pr-4 text-right text-faint">{fmtProb(baseOf(h))}</td>
-                  <td className="num py-2.5 pr-4 text-right text-faint">
+                  <td className="num py-2.5 pr-4 text-right text-muted">{fmtProb(baseOf(h))}</td>
+                  <td className="num py-2.5 pr-4 text-right text-muted">
                     {Number.isFinite(baseAvg(h)) ? fmtPct(baseAvg(h) * 100) : '—'}
                   </td>
                 </Fragment>
@@ -240,14 +240,14 @@ export function ThresholdTable({
                     <Fragment key={h}>
                       <td className="py-2.5 pr-4 text-right">
                         {empty || !stat ? (
-                          <span className="text-faint">—</span>
+                          <span className="text-muted">—</span>
                         ) : (
                           <ProbBar value={stat.winRate} tone={tone} />
                         )}
                       </td>
                       <td className="py-2.5 pr-4 text-right">
                         {empty || !stat ? (
-                          <span className="text-faint">—</span>
+                          <span className="text-muted">—</span>
                         ) : (
                           <ReturnText v={stat.avg} />
                         )}
@@ -260,7 +260,7 @@ export function ThresholdTable({
           })}
         </tbody>
       </table>
-      {emptyHint ? <p className="mt-3 text-small text-faint">{emptyHint}</p> : null}
+      {emptyHint ? <p className="mt-3 text-small text-muted">{emptyHint}</p> : null}
     </div>
   )
 }
@@ -282,9 +282,9 @@ export function EraMatrix({
       <table className="w-full min-w-[560px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
-            <th className="py-2 pr-4 whitespace-nowrap font-medium text-faint">触发条件</th>
+            <th className="py-2 pr-4 whitespace-nowrap font-medium text-muted">触发条件</th>
             {eras.map((e) => (
-              <th key={e.id} className="py-2 pr-4 whitespace-nowrap font-medium text-faint">
+              <th key={e.id} className="py-2 pr-4 whitespace-nowrap font-medium text-muted">
                 {e.label}
               </th>
             ))}
@@ -299,11 +299,11 @@ export function EraMatrix({
               {row.cells.map((c) => (
                 <td key={c.id} className="py-2.5 pr-4">
                   {c.samples === 0 ? (
-                    <span className="text-faint">—</span>
+                    <span className="text-muted">—</span>
                   ) : (
                     <div>
                       <ProbBar value={c.winRate} tone="steel" width={46} />
-                      <p className="num mt-0.5 text-micro text-faint">
+                      <p className="num mt-0.5 text-micro text-muted">
                         n={fmtInt(c.samples)} · 均值 <ReturnText v={c.avg} digits={1} />
                       </p>
                     </div>
@@ -345,15 +345,15 @@ export function EraSummaryTable({
         <table className="w-full min-w-[520px] border-collapse text-body">
         <thead>
           <tr className="border-b border-line text-left">
-            <th className="py-2 pr-4 whitespace-nowrap font-medium text-faint">历史时期</th>
-            <th className="py-2 pr-4 whitespace-nowrap font-medium text-faint">区间</th>
-            <th className="py-2 pr-4 text-right whitespace-nowrap font-medium text-faint">
+            <th className="py-2 pr-4 whitespace-nowrap font-medium text-muted">历史时期</th>
+            <th className="py-2 pr-4 whitespace-nowrap font-medium text-muted">区间</th>
+            <th className="py-2 pr-4 text-right whitespace-nowrap font-medium text-muted">
               独立信号
             </th>
-            <th className="py-2 pr-4 text-right whitespace-nowrap font-medium text-faint">
+            <th className="py-2 pr-4 text-right whitespace-nowrap font-medium text-muted">
               20 日胜率
             </th>
-            <th className="py-2 text-right whitespace-nowrap font-medium text-faint">
+            <th className="py-2 text-right whitespace-nowrap font-medium text-muted">
               60 日胜率
             </th>
           </tr>
@@ -366,24 +366,24 @@ export function EraSummaryTable({
               </td>
               <td className="num py-2.5 pr-4 whitespace-nowrap text-muted">{r.years}</td>
               <td className="num py-2.5 pr-4 text-right text-ink-2">
-                {r.episodes === 0 ? <span className="text-faint">—</span> : r.episodes}
+                {r.episodes === 0 ? <span className="text-muted">—</span> : r.episodes}
               </td>
               <td className="py-2.5 pr-4 text-right">
                 {r.samples === 0 ? (
-                  <span className="text-faint">—</span>
+                  <span className="text-muted">—</span>
                 ) : (
                   <ProbBar value={r.win20} tone="steel" width={48} />
                 )}
               </td>
               <td className="num py-2.5 text-right text-ink">
-                {r.samples === 0 ? <span className="text-faint">—</span> : fmtProb(r.win60)}
+                {r.samples === 0 ? <span className="text-muted">—</span> : fmtProb(r.win60)}
               </td>
             </tr>
           ))}
         </tbody>
         </table>
       </HScroll>
-      <p className="mt-3 text-small text-faint">
+      <p className="mt-3 text-small text-muted">
         {level === null
           ? `${keyLabel}偏离度在这个指数上没有标定出可用的行动水位 —— 各档位深跌之后的表现都不优于常态（不设条件），因此这里不给出水位，而不是硬凑一个。`
           : `${keyLabel}偏离度 ≤ ${level}% 的「行动水位」在各时期的表现。独立信号 = 把连续满足条件的区间合并成一次机会。`}

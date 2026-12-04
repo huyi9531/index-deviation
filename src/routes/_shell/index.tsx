@@ -94,8 +94,7 @@ function TodayPage() {
         <>
           <div className="mt-[26px] border-t border-line">
             <div className="flex items-baseline gap-2.5 pt-3.5 text-[10.5px] uppercase tracking-[0.08em] text-faint">
-              <span>需要你注意</span>
-              <span className="ml-auto normal-case tracking-normal">证据站得住的在前</span>
+              <span>已到标定水位</span>
             </div>
             {hit.map((row) => (
               <TriggerRow key={row.id} row={row} />

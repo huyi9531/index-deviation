@@ -51,8 +51,9 @@ function MethodPage() {
   ]
 
   return (
-    <div className="w-full max-w-[720px] px-4 pb-10 pt-5 sm:px-10 sm:pb-12 sm:pt-7">
-      <p className="text-micro uppercase tracking-[0.13em] text-muted">口径</p>
+    <div className="mx-auto w-full max-w-[760px] px-5 pb-10 pt-5 sm:px-6 sm:pb-12 sm:pt-6">
+      <div className="rounded-[14px] bg-surface px-5 py-6 shadow-card sm:px-8 sm:py-8">
+      <p className="text-micro tracking-[0.13em] text-muted">口径</p>
       <h1 className="mt-1.5 text-[24px] font-semibold leading-tight tracking-[-0.025em] sm:text-hero">
         方法与数据
       </h1>
@@ -126,6 +127,7 @@ function MethodPage() {
         </p>
         <p>仅供研究参考，不构成投资建议。</p>
       </Section>
+      </div>
     </div>
   )
 }

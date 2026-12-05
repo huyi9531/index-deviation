@@ -8,9 +8,11 @@
     ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo,
     Consolas, monospace;
 
-  /* 字号档位：**全站只用这七档**。2026-12 之前实测一页有 17 种字号（8 → 31px），
+  /* 字号档位：**全站只用这八档**。2026-12 之前实测一页有 17 种字号（8 → 31px），
      没有层级、只有局部手调；.smoke/a11y-text.mjs 现在把「每页 distinct > 8」当作失败。
-     新增页面时从这七档里选，不要再写 text-[13.5px] 这类一次性值。 */
+     新增页面时从这八档里选，不要再写 text-[13.5px] 这类一次性值。
+     display(26) 是 2026-12 第二轮加的数字挡位：首页行内数字用它，
+     比 kpi(22) 重，又不与 hero(30) 的标题撞车。 */
   --text-micro: 11px;
   --text-micro--line-height: 1.5;
   --text-small: 12.5px;
@@ -23,22 +25,24 @@
   --text-title--line-height: 1.35;
   --text-kpi: 22px;
   --text-kpi--line-height: 1.2;
+  --text-display: 26px;
+  --text-display--line-height: 1.15;
   --text-hero: 30px;
   --text-hero--line-height: 1.2;
 
-  /* 纸面：暖白、安静。面板靠 1px 发丝线定界，不用投影堆层次。
-     这是产品原型 v1 的底色：暖纸 + 墨 + 钢蓝 + 琥珀。 */
-  --color-canvas: #f7f4ee;
-  --color-surface: #fcfbf8;
-  --color-surface-2: #f7f4ee;
-  --color-wash: #f7f4ee;
-  --color-line: #e6e3dd;
-  --color-line-strong: #d5d0c6;
+  /* 纸面：暖白、安静。2026-12 改版后底色略深一档，白卡才能浮起来；
+     层级靠卡与 inset 分隔线，不靠投影堆。 */
+  --color-canvas: #f0ede6;
+  --color-surface: #fdfcf9;
+  --color-surface-2: #f6f3ec;
+  --color-wash: #eae6dc;
+  --color-line: #e3dfd4;
+  --color-line-strong: #cfc9bc;
 
   /* 文字：墨色，灰阶带一点暖 */
   --color-ink: #17181a;
   --color-ink-2: #3f4247;
-  --color-muted: #6b6f74;
+  --color-muted: #65686d;
   --color-faint: #9b9e9f;
 
   /* 语义色：钢蓝 = 信号 / 60 日线 / 可操作；琥珀只留给证据薄弱 / 缓存 / 回溯段。

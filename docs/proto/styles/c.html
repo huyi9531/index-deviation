@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C · 分组列表（Apple 式）</title>
+<style>
+  :root{
+    --bg:#f2f2f7; --card:#ffffff; --ink:#1c1c1e; --ink2:#3a3a3c; --muted:#6e6e73;
+    --line:rgba(60,60,67,.16); --steel:#1f5096; --steel-soft:#eaf0fa; --amber:#b35a00; --amber-soft:#fbeee1;
+    --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  header{position:sticky;top:0;z-index:10;background:rgba(242,242,247,.82);
+         -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
+         border-bottom:.5px solid var(--line)}
+  .topin{max-width:760px;margin:0 auto;height:46px;display:flex;align-items:center;gap:10px;padding:0 16px}
+  .brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:600;letter-spacing:-.01em}
+  .logo{width:22px;height:22px;border-radius:6px;background:var(--ink);display:grid;place-items:center;color:#fff;font-size:10px}
+  .status{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+  .dot{width:7px;height:7px;border-radius:50%;background:#ff9f0a}
+  main{max-width:760px;margin:0 auto;padding:26px 16px 64px}
+  .kicker{font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--muted);margin:0 0 6px;text-transform:uppercase}
+  h1{margin:0;font-size:36px;line-height:1.1;letter-spacing:-.022em;font-weight:700}
+  h1 .accent{color:var(--steel)}
+  .lede{margin:7px 0 0;font-size:15px;line-height:1.42;color:var(--muted)}
+  .gh{margin:30px 0 7px;padding:0 16px;font-size:13px;color:var(--muted)}
+  .card{background:var(--card);border-radius:12px;overflow:hidden}
+  .row{display:flex;align-items:center;gap:12px;min-height:62px;padding:11px 16px;
+       border-top:.5px solid var(--line);text-decoration:none}
+  .row:first-child{border-top:0}
+  .row:hover{background:#f7f7fa}
+  .row:active{background:#e8e8ed}
+  .rmain{min-width:0}
+  .rname{display:flex;align-items:center;gap:8px;font-size:17px;line-height:1.25}
+  .rmeta{font-size:13px;color:var(--muted);line-height:1.35;margin-top:2px}
+  .rmeta .num{font-size:13px}
+  .badge{font-size:11px;font-weight:600;padding:2px 7px;border-radius:100px;background:var(--steel-soft);color:var(--steel);white-space:nowrap}
+  .badge.weak{background:var(--amber-soft);color:var(--amber)}
+  .dev{margin-left:auto;text-align:right;white-space:nowrap}
+  .dev b{display:block;font-family:var(--mono);font-size:21px;font-weight:600;letter-spacing:-.02em;line-height:1.1}
+  .dev span{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+  .chev{color:#c4c4c8;font-size:17px;margin-left:2px}
+  .rest{margin:14px 0 0;padding:0 16px;font-size:13px;color:var(--muted)}
+  .rest a{color:var(--ink2)}
+  .foot{margin-top:40px;padding:0 16px;font-size:12px;line-height:1.6;color:var(--muted)}
+  .foot a{color:var(--steel);text-decoration:none}
+</style>
+</head>
+<body>
+<header><div class="topin">
+  <div class="brand"><span class="logo">↗</span>指数偏离度</div>
+  <div class="status"><span class="dot"></span>3 个非实时</div>
+</div></header>
+
+<main>
+  <p class="kicker">今天 · 2026-12-04</p>
+  <h1><span class="num accent">6</span> 个指数触到标定水位</h1>
+  <p class="lede">只看水位，不看分位。</p>
+
+  <div class="gh">已到标定水位</div>
+  <div class="card">
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">创业板指 <span class="badge">值得关注</span></div>
+        <div class="rmeta">已跌破 200 日水位 <span class="num">−12%</span></div>
+      </div>
+      <div class="dev"><b>−35.89%</b><span>当前 · 200 日</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">沪深300 <span class="badge">值得关注</span></div>
+        <div class="rmeta">已跌破 200 日水位 <span class="num">−8%</span></div>
+      </div>
+      <div class="dev"><b>−13.10%</b><span>当前 · 200 日</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">纳斯达克100 <span class="badge">值得关注</span></div>
+        <div class="rmeta">已涨破 60 日水位 <span class="num">+4%</span> · 缓存 10-10</div>
+      </div>
+      <div class="dev"><b>+4.48%</b><span>当前 · 60 日</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">恒生科技 <span class="badge weak">证据薄弱</span></div>
+        <div class="rmeta">已跌破 200 日水位 <span class="num">−20%</span></div>
+      </div>
+      <div class="dev"><b>−27.63%</b><span>当前 · 200 日</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">中证500 <span class="badge weak">证据薄弱</span></div>
+        <div class="rmeta">已跌破 200 日水位 <span class="num">−10%</span></div>
+      </div>
+      <div class="dev"><b>−19.49%</b><span>当前 · 200 日</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">中证A500 <span class="badge weak">证据薄弱</span></div>
+        <div class="rmeta">已跌破 200 日水位 <span class="num">−10%</span></div>
+      </div>
+      <div class="dev"><b>−16.26%</b><span>当前 · 200 日</span></div>
+      <span class="chev">›</span>
+    </a>
+  </div>
+
+  <div class="gh">还没进入 · 最接近的 3 个</div>
+  <div class="card">
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">恒生指数</div>
+        <div class="rmeta">距 60 日水位 <span class="num">−7%</span></div>
+      </div>
+      <div class="dev"><b>还需跌 0.4%</b><span>价格口径</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">科创50</div>
+        <div class="rmeta">距 60 日水位 <span class="num">−4%</span></div>
+      </div>
+      <div class="dev"><b>还需跌 1.9%</b><span>价格口径</span></div>
+      <span class="chev">›</span>
+    </a>
+    <a class="row" href="#">
+      <div class="rmain">
+        <div class="rname">日经225</div>
+        <div class="rmeta">距 60 日水位 <span class="num">−10%</span> · 快照 09-18</div>
+      </div>
+      <div class="dev"><b>还需跌 7.7%</b><span>价格口径</span></div>
+      <span class="chev">›</span>
+    </a>
+  </div>
+  <p class="rest">其余 1 个更远：<a href="#">标普500</a></p>
+  <p class="foot">水位成立 ≠ 今天必涨 · 仅供研究参考，不构成投资建议 · <a href="#">数据来源与口径</a></p>
+</main>
+</body>
+</html>

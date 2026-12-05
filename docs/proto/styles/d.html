@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D · 双栏工作台</title>
+<style>
+  :root{
+    --paper:#fbfaf7; --ink:#17181a; --ink2:#45463f; --muted:#83847a;
+    --line:#e6e3da; --steel:#1f5096; --steel-soft:#edf2fa; --amber:#a35a1c; --amber-soft:#fbf1e6;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .wrap{max-width:1240px;margin:0 auto;padding:0 32px}
+  header{border-bottom:1px solid var(--line);background:rgba(251,250,247,.9);backdrop-filter:blur(12px);position:sticky;top:0;z-index:10}
+  .topin{height:56px;display:flex;align-items:center;gap:16px}
+  .brand{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:650;letter-spacing:-.01em}
+  .logo{width:22px;height:22px;border-radius:6px;background:var(--ink);display:grid;place-items:center;color:#fff;font-size:10px}
+  .meta{font-size:12px;color:var(--muted)}
+  .toplink{margin-left:auto;font-size:13px;color:var(--muted);text-decoration:none}
+  main{display:grid;grid-template-columns:272px minmax(0,1fr);max-width:1240px;margin:0 auto;padding:0 32px}
+  aside{border-right:1px solid var(--line);padding:22px 20px 60px 0}
+  .sk{font-size:10px;letter-spacing:.16em;color:var(--muted);margin:0 0 10px;padding-left:12px}
+  .item{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;font-size:14px;color:var(--ink2);text-decoration:none}
+  .item:hover{background:#f2efe7}
+  .item.active{background:var(--steel-soft);color:var(--ink);font-weight:600;box-shadow:inset 2px 0 0 var(--steel)}
+  .dot{width:6px;height:6px;border-radius:50%;background:#cfcbc2;margin-left:auto;flex:none}
+  .dot.hit{background:var(--steel)}
+  section{padding:36px 0 72px 44px}
+  .kicker{font-size:11px;letter-spacing:.15em;color:var(--muted);margin:0 0 12px}
+  h1{margin:0;font-size:40px;line-height:1.1;letter-spacing:-.032em;font-weight:650}
+  h1 .accent{color:var(--steel)}
+  .lede{margin:12px 0 0;font-size:14px;color:var(--muted)}
+  .group{margin-top:38px}
+  .gh{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.13em;color:var(--muted);padding-bottom:10px;border-bottom:1px solid #d9d4c8}
+  .row{display:grid;grid-template-columns:1fr 1.35fr auto 16px;gap:20px;align-items:center;padding:17px 0;border-bottom:1px solid var(--line);text-decoration:none}
+  .row:hover{background:#f5f2ea}
+  .name{font-size:15px;font-weight:600;letter-spacing:-.01em}
+  .state{font-size:12px;color:var(--muted)}
+  .state b{color:var(--steel);font-weight:600}
+  .state.warn b{color:var(--amber)}
+  .dev{font-size:24px;font-weight:500;letter-spacing:-.02em;text-align:right;line-height:1}
+  .dev small{display:block;font-family:var(--sans);font-size:10px;color:var(--muted);margin-top:4px;letter-spacing:0}
+  .chev{color:#c6c0b4;font-size:15px;text-align:right}
+  .near .row{padding:12px 0}
+  .near .name{font-size:13px;font-weight:500}
+  .near .dev{font-size:14px}
+  .rest{margin:14px 0 0;font-size:12px;color:var(--muted)}
+  .foot{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);line-height:1.7}
+</style>
+</head>
+<body>
+<header><div class="wrap topin">
+  <div class="brand"><span class="logo">↗</span>指数偏离度</div>
+  <div class="meta">数据 <span class="num">09-18 ~ 12-04</span> · 3 个缓存 / 快照</div>
+  <a class="toplink" href="#">口径</a>
+</div></header>
+
+<main>
+  <aside>
+    <p class="sk">10 个指数</p>
+    <a class="item" href="#"><span>创业板指</span><span class="dot hit"></span></a>
+    <a class="item" href="#"><span>沪深300</span><span class="dot hit"></span></a>
+    <a class="item" href="#"><span>纳斯达克100</span><span class="dot hit"></span></a>
+    <a class="item" href="#"><span>恒生科技</span><span class="dot hit"></span></a>
+    <a class="item" href="#"><span>中证500</span><span class="dot hit"></span></a>
+    <a class="item" href="#"><span>中证A500</span><span class="dot hit"></span></a>
+    <a class="item" href="#"><span>恒生指数</span><span class="dot"></span></a>
+    <a class="item" href="#"><span>科创50</span><span class="dot"></span></a>
+    <a class="item" href="#"><span>日经225</span><span class="dot"></span></a>
+    <a class="item" href="#"><span>标普500</span><span class="dot"></span></a>
+  </aside>
+
+  <section>
+    <p class="kicker">今天 · 2026-12-04</p>
+    <h1><span class="num accent">6</span> 个指数触到标定水位</h1>
+    <p class="lede">只看水位，不看分位。水位成立 ≠ 今天必涨。</p>
+
+    <div class="group">
+      <div class="gh"><span>已到标定水位</span><span>当前偏离度</span></div>
+      <a class="row" href="#">
+        <span class="name">创业板指</span>
+        <span class="state"><b>值得关注</b> · 已跌破 200 日 <span class="num">−12%</span></span>
+        <span class="dev num">−35.89%<small>当前 · 200 日</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">沪深300</span>
+        <span class="state"><b>值得关注</b> · 已跌破 200 日 <span class="num">−8%</span></span>
+        <span class="dev num">−13.10%<small>当前 · 200 日</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">纳斯达克100</span>
+        <span class="state"><b>值得关注</b> · 已涨破 60 日 <span class="num">+4%</span> · 缓存</span>
+        <span class="dev num">+4.48%<small>当前 · 60 日</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">恒生科技</span>
+        <span class="state warn"><b>证据薄弱</b> · 已跌破 200 日 <span class="num">−20%</span></span>
+        <span class="dev num">−27.63%<small>当前 · 200 日</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">中证500</span>
+        <span class="state warn"><b>证据薄弱</b> · 已跌破 200 日 <span class="num">−10%</span></span>
+        <span class="dev num">−19.49%<small>当前 · 200 日</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">中证A500</span>
+        <span class="state warn"><b>证据薄弱</b> · 已跌破 200 日 <span class="num">−10%</span></span>
+        <span class="dev num">−16.26%<small>当前 · 200 日</small></span>
+        <span class="chev">›</span>
+      </a>
+    </div>
+
+    <div class="group near">
+      <div class="gh"><span>还没进入 · 最接近的 3 个</span><span>到最近一条水位</span></div>
+      <a class="row" href="#">
+        <span class="name">恒生指数</span>
+        <span class="state">距 60 日水位 <span class="num">−7%</span></span>
+        <span class="dev num">还需跌 0.4%<small>价格口径</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">科创50</span>
+        <span class="state">距 60 日水位 <span class="num">−4%</span></span>
+        <span class="dev num">还需跌 1.9%<small>价格口径</small></span>
+        <span class="chev">›</span>
+      </a>
+      <a class="row" href="#">
+        <span class="name">日经225</span>
+        <span class="state">距 60 日水位 <span class="num">−10%</span> · 快照 09-18</span>
+        <span class="dev num">还需跌 7.7%<small>价格口径</small></span>
+        <span class="chev">›</span>
+      </a>
+    </div>
+    <p class="rest">其余 1 个更远：<a href="#">标普500</a></p>
+    <p class="foot">水位成立 ≠ 今天必涨 · 仅供研究参考，不构成投资建议 · <a href="#">数据来源与口径</a></p>
+  </section>
+</main>
+</body>
+</html>

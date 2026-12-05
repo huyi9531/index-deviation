@@ -1,4 +1,5 @@
 import { Link, createFileRoute, notFound, useNavigate } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { TimeSeriesChart } from '~/components/TimeSeriesChart'
 import { ChartLink, Segmented } from '~/components/ui'
@@ -45,12 +46,8 @@ export const Route = createFileRoute('/_shell/i/$indexId')({
 /**
  * 详情页只回答三件事：现在偏离多少、离标定水位多远、这条水位可不可信。
  *
- * 2026-12 极简改版删掉了研究层：该时期分位（不参与判定，却像第二套信号）、
- * 同类位置超额与 95% CI、时代分段、证据页入口。那些是「水位凭什么成立」的论证，
- * 不是日常决策；口径页保留一份口头说明。
- *
- * 同屏不重复同一个数：距离只在水位格出现，水位阈值只在偏离度格的小字出现，
- * 证据级别只在标题旁出现一次。
+ * 布局按 `100dvh` 排，图吃掉剩余高度（不是固定 260）——900 高的笔记本上
+ * 一屏看全，屏幕越高图越大。研究层（分位 / 同类超额 / 时代 / 证据页）已下线。
  */
 function DetailPage() {
   const d = Route.useLoaderData()
@@ -70,21 +67,35 @@ function DetailPage() {
   const side = hit ?? bind?.side ?? null
   const sideLabel = side === 'dev60' || side === 'up60' ? '60' : '200'
   const upSide = status.triggeredSide === 'up'
-  /** 上涨侧水位只在**已经触发**时画：它的阈值常常离当前很远（标普500 的 +16%），
-   *  画进图里会把 y 域拉高一截，虚线又不在任何刻度上，读起来像图的边界。 */
+  const grade: EvidenceGrade = side === null ? 'none' : evidenceOfLevel(d.meta.indexId, side)
+  const noLevel = Object.values(action).every((v) => v === null)
+  const sourceLabel = d.meta.source === 'live' ? '实时' : d.meta.source === 'cached' ? '缓存' : '快照'
+
+  /** 上涨侧水位只在已触发时画：它常常离当前很远，画进来会把 y 域拉高、虚线又不在刻度上。 */
   const upHitSide =
     (action.up60 !== null && status.dev60 >= action.up60) ||
     (action.up200 !== null && status.dev200 >= action.up200)
-  const grade: EvidenceGrade = side === null ? 'none' : evidenceOfLevel(d.meta.indexId, side)
-  const noLevel = Object.values(action).every((v) => v === null)
-  const sourceLabel =
-    d.meta.source === 'live' ? '实时' : d.meta.source === 'cached' ? '缓存' : '快照'
 
-  /** 一格同时讲清两侧水位：只写下跌侧，会让上涨触发的指数看起来「没水位」；
-   *  下跌侧为空时必须如实写出来（纳斯达克100 的 200 日就是这种情况）。 */
+  /** 图吃掉剩余高度：容器多高，SVG 就多高。 */
+  const chartWrap = useRef<HTMLDivElement | null>(null)
+  const [chartH, setChartH] = useState(230)
+  useEffect(() => {
+    const el = chartWrap.current
+    if (!el) return
+    // 容器里还有图例（series + legendExtra），SVG 只能吃剩下的高度；
+    // 留 56px 给图例与换行，否则 x 轴日期会被卡片 overflow-hidden 裁掉。
+    const measure = () => setChartH(Math.max(150, Math.round(el.clientHeight) - 56))
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  /** 一格同时讲清两侧水位：只写下跌侧会让上涨触发的指数看起来「没水位」。
+   *  双向时不写「水位」二字 —— 390px 下会多断一行；单侧时才带。 */
   const levelSub = (down: number | null, up: number | null) =>
     down !== null && up !== null
-      ? `${fmtLevel(down)}% / +${fmtLevel(up)}% 水位`
+      ? `${fmtLevel(down)}% / +${fmtLevel(up)}%`
       : down !== null
         ? `${fmtLevel(down)}% 水位`
         : up !== null
@@ -92,26 +103,24 @@ function DetailPage() {
           : '无标定水位'
 
   return (
-    <div className="w-full max-w-[880px] px-4 pb-8 pt-5 sm:px-10 sm:pb-10 sm:pt-7">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <span className="text-[24px] font-semibold leading-tight tracking-[-0.025em] sm:text-hero">
-              {d.meta.name}
+    <div className="mx-auto flex h-[calc(100dvh-94px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h1 className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <span className="text-[26px] font-semibold leading-none tracking-[-0.03em] sm:text-hero">
+            {d.meta.name}
+          </span>
+          <span className="num text-small font-normal text-muted">
+            {def.ticker} · {def.enName}
+          </span>
+          <span className="rounded-[4px] border border-line px-1.5 py-0 text-micro text-muted">
+            {MARKET_LABEL[def.market]}
+          </span>
+          {d.meta.backfillDays > 250 ? (
+            <span className="rounded-[4px] bg-amber-soft px-1.5 py-0 text-micro font-medium text-amber">
+              含回溯段
             </span>
-            <span className="num text-small font-normal text-muted">
-              {def.ticker} · {def.enName}
-            </span>
-            <span className="rounded-[3px] border border-line px-1.5 py-0 text-micro text-muted">
-              {MARKET_LABEL[def.market]}
-            </span>
-            {d.meta.backfillDays > 250 ? (
-              <span className="rounded-[3px] bg-amber-soft px-1.5 py-0 text-micro font-medium text-amber">
-                含回溯段
-              </span>
-            ) : null}
-          </h1>
-        </div>
+          ) : null}
+        </h1>
         <div className="flex items-center gap-4 text-small text-muted">
           <ChartLink indexId={def.id} />
           <span className="num text-small text-ink">
@@ -121,8 +130,8 @@ function DetailPage() {
         </div>
       </div>
 
-      <div className="mt-4 border-b border-line pb-3.5">
-        <h2 className="text-lead font-semibold tracking-[-0.01em] sm:text-title">
+      <div className="mt-2.5 flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="text-title font-semibold tracking-[-0.01em]">
           {hit !== null ? (
             <>
               已进入 {sideLabel} 日{upSide ? '上涨侧' : ''}水位
@@ -133,16 +142,16 @@ function DetailPage() {
             '未进入水位'
           )}
         </h2>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted">
-          {grade !== 'none' ? <span>证据：{EVIDENCE_LABEL[grade]}</span> : null}
-          <span className="sm:ml-auto">
-            <span className="num">{fmtDateTime(d.meta.fetchedAt)}</span> · {d.meta.provider} ·{' '}
-            {sourceLabel}
-          </span>
-        </div>
+        {grade !== 'none' ? (
+          <span className="text-micro text-muted">证据：{EVIDENCE_LABEL[grade]}</span>
+        ) : null}
+        <span className="text-micro text-muted sm:ml-auto">
+          <span className="num">{fmtDateTime(d.meta.fetchedAt)}</span> · {d.meta.provider} ·{' '}
+          {sourceLabel}
+        </span>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3">
+      <div className="mt-3 grid shrink-0 grid-cols-3 divide-x divide-line rounded-[14px] bg-surface shadow-card">
         <Metric label="60 日偏离" value={fmtPct(status.dev60)} sub={levelSub(action.dev60, action.up60)} />
         <Metric
           label="200 日偏离"
@@ -151,23 +160,32 @@ function DetailPage() {
         />
         <Metric
           label="到最近水位"
-          className="col-span-2 sm:col-span-1"
           value={
             hit !== null
               ? '已进入'
               : bind !== null
-                ? `还需${bind.dir === 'up' ? '涨' : '跌'} ${Math.abs(bind.move).toFixed(1)}%`
+                ? `${Math.abs(bind.move).toFixed(1)}%`
                 : '无水位'
           }
           accent={hit !== null}
-          sub={noLevel ? '该指数没有标定出可用的行动水位' : `${sideLabel} 日${upSide ? '上涨侧' : ''}口径`}
+          sub={
+            noLevel
+              ? '没有标定水位'
+              : `${hit !== null ? '已进入' : `还需${bind?.dir === 'up' ? '涨' : '跌'}`} · ${sideLabel} 日`
+          }
         />
       </div>
 
-      <div className="mt-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="text-body font-semibold tracking-[-0.01em]">走势</h2>
-          <Segmented<RangeId>
+      <div className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] bg-surface shadow-card">
+        <div className="flex shrink-0 items-center justify-between gap-x-4 px-4 pt-2.5">
+          <div className="flex min-w-0 items-baseline gap-x-2.5">
+            <h2 className="shrink-0 whitespace-nowrap text-body font-semibold tracking-[-0.01em]">走势</h2>
+            <span className="hidden truncate text-micro text-muted sm:inline">
+              虚线 = 标定水位（蓝 60 日 / 深 200 日）
+            </span>
+          </div>
+          <div className="shrink-0">
+            <Segmented<RangeId>
             compact
             options={RANGE_OPTIONS}
             value={range}
@@ -179,17 +197,13 @@ function DetailPage() {
               })
             }
           />
+          </div>
         </div>
-        <div className="mt-1">
+        <div ref={chartWrap} className="min-h-0 flex-1 px-1 pb-1">
           <TimeSeriesChart
             dates={d.chart.dates}
-            height={260}
+            height={chartH}
             yFormat={(v) => `${v.toFixed(0)}%`}
-            legendExtra={
-              <span className="text-micro text-muted">
-                虚线 = 标定水位（蓝 60 日 / 深 200 日）
-              </span>
-            }
             series={[
               {
                 key: 'dev200',
@@ -227,23 +241,20 @@ function DetailPage() {
         </div>
       </div>
 
-      {d.meta.backfillDays > 250 ? (
-        <p className="mt-5 border-t border-line pt-3 text-small leading-relaxed text-muted">
-          <span className="font-medium text-amber">含回溯段：</span>
-          指数于 <span className="num">{fmtDate(d.meta.liveSince)}</span> 才正式发布，此前约{' '}
-          <span className="num">{fmtInt(d.meta.backfillDays)}</span> 个交易日是按规则回溯构造的，
-          并非真实可交易历史。统计结论请以真实段为准。
-        </p>
-      ) : null}
-
-      <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-line bg-wash px-3.5 py-2.5 text-small leading-relaxed text-ink-2">
-        <span>
-          <b className="font-semibold">水位成立 ≠ 今天必涨。</b> 距水位多远、有没有触发，
-          由上面的标定水位决定，不看分位。
+      <div className="mt-2 flex shrink-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-micro leading-relaxed text-muted">
+        {d.meta.backfillDays > 250 ? (
+          <span>
+            <span className="font-medium text-amber">含回溯段</span> ·{' '}
+            <span className="num">{fmtDate(d.meta.liveSince)}</span> 之前约{' '}
+            <span className="num">{fmtInt(d.meta.backfillDays)}</span> 个交易日为回溯构造，并非真实可交易历史
+          </span>
+        ) : null}
+        <span className="sm:ml-auto">
+          水位成立 ≠ 今天必涨 · 仅供研究参考 ·{' '}
+          <Link to="/method" className="underline decoration-line hover:text-ink">
+            口径
+          </Link>
         </span>
-        <Link to="/method" className="font-semibold text-steel hover:underline sm:ml-auto">
-          口径 →
-        </Link>
       </div>
     </div>
   )
@@ -254,23 +265,21 @@ function Metric({
   value,
   sub,
   accent = false,
-  className = '',
 }: {
   label: string
   value: React.ReactNode
   sub: string
   accent?: boolean
-  className?: string
 }) {
   return (
-    <div className={className}>
-      <p className="text-micro uppercase tracking-[0.06em] text-muted">{label}</p>
+    <div className="min-w-0 px-4 py-3">
+      <p className="truncate text-micro tracking-[0.04em] text-muted">{label}</p>
       <p
-        className={`num mt-1 text-kpi font-medium tracking-[-0.02em] ${accent ? 'text-steel' : 'text-ink'}`}
+        className={`num mt-1 text-[26px] font-medium leading-none tracking-[-0.02em] ${accent ? 'text-steel' : 'text-ink'}`}
       >
         {value}
       </p>
-      <p className="mt-1 text-micro leading-[1.5] text-muted">{sub}</p>
+      <p className="mt-1 text-micro leading-[1.4] text-muted">{sub}</p>
     </div>
   )
 }

@@ -105,6 +105,7 @@ node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc
 | 统计口径本身（胜率、超额、水位） | `node scripts/verify.mjs --base=<preview>` 对拍 |
 | 水位的证据级别 / 触发判定 | `node .smoke/check-grades.mjs`（离线，11 条） |
 | 字号 / 颜色 / 新增元素 | `node .smoke/a11y-text.mjs`（字号、对比度、命中区三条硬断言） |
+| 布局 / 间距 / 一屏 | `node .smoke/shots.mjs`（含首页与详情页的 scrollHeight ≤ innerHeight 断言） |
 | `windows/float/` | `cd windows/float && build.cmd && IndexFloat.exe --selftest`，UI 另需真机截图 |
 | 只有文案/样式 | `npm run dev` 里看 + `node .smoke/overflow.mjs /<path> 390` |
 
@@ -153,7 +154,8 @@ node node_modules/vite/bin/vite.js build && node node_modules/typescript/bin/tsc
 
 1. HMR 生效即可浏览器直看；改动涉及路由/文案 → 同步更新 `.smoke/check.mjs`
    的 `checks` 表，跑 `node .smoke/check.mjs`（对 3000 端口）；
-2. UI 改动加跑 `node .smoke/overflow.mjs /<path> 390` 确认移动端不溢出。
+2. UI 改动加跑 `node .smoke/shots.mjs`（桌面 + 390px 截图、横向溢出、**一屏断言**：
+   首页与详情页 scrollHeight 必须 ≤ innerHeight）；只改窄屏再跑 `overflow.mjs /<path> 390`。
 
 **部署前**（停 dev → build → preview 或直接 deploy）：
 3. `npm run build`（vite + tsc）；
@@ -302,6 +304,13 @@ loader JSON 里（最后一块是未排序原始数据，属正常）；按文�
    ⚠️ 名单必须列**全部**剩余指数（含无标定水位者）—— 它是首页到达这些指数的唯一入口
    （左栏已删）。`.smoke/check.mjs` 的「首页三层名单」对拍：触发行数 = actionable 数、
    最近 3 个的名字与顺序、名单 = 期望序列的剩余部分，数字按价格口径逐行核对。
+
+   ⚠️ **首页与详情页是「一屏」布局**（2026-12 第二轮，A+C）：容器 1040 居中，
+   首页根节点 `h-[calc(100dvh-49px)]`（顶栏 49）、详情页 `h-[calc(100dvh-94px)]`
+   （顶栏 49 + 指数条 45，**含 1px 边框**，写 48/44 会多出 2px 滚动）。
+   两张白卡用 `flex: <行数> 1 0%` 分配剩余高度，行高随触发数伸缩（`gridAutoRows: minmax(42px,1fr)`），
+   页面本身不滚。`.smoke/shots.mjs` 的 `fit()` 在 1440×900 与 390×844 下断言
+   `scrollHeight ≤ innerHeight` —— 改布局时它红了就是破了这个契约。
    历史代价（记下来别再走回去）：旧版「还没进入」列全 10 行 × 2 个数字，
    9 行永远是「一切正常」，把唯一的信号淹掉；左栏再把同样的 10 行名字重复一遍。
 

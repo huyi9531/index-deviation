@@ -10,16 +10,18 @@ export const Route = createFileRoute('/_shell')({
   component: Shell,
 })
 
+/** 页面与顶栏共用的容器宽度。改这里 = 改全站的对齐。 */
+const SHELL_W = 'mx-auto w-full max-w-[1040px] px-5 sm:px-6'
+
 /**
- * 外壳 = 顶栏 + 指数条 + 内容 + 一行页脚。
+ * 外壳 = 顶栏 + 指数条 + 内容。
  *
- * 2026-12 极简改版：删掉左侧常驻导航。它在首页只是把中间的 10 行再说一遍，
- * 在详情页也只是 10 个名字 —— 而任何页面都需要的「换一个指数」由一条横向指数条
- * 就够了（原来只有移动端有，现在两端统一）。
+ * 2026-12 极简改版第二轮（A+C）：底色深一档、内容放进白卡，
+ * 但**根容器居中**——上一版只限制了宽度没居中，1440 屏上右侧空 560px，
+ * 读起来像「没画完」。顶栏与内容共用同一个 1040 容器，左缘严格对齐。
  *
- * 顶栏只回答两件事：这是哪、数据可不可信。市场计数、数据源清单、JSON 接口
- * 这些低频内容下线（口径页还有）。完整抓取时刻收进 title：视觉上不占位，
- * 但 HTML 里能核对（`.smoke/check.mjs` 的时区断言读它）。
+ * 首页与详情页按 `100dvh` 排高度，目标是一屏不滚（见各页根节点）；
+ * 口径页是阅读页，允许滚动。
  */
 function Shell() {
   const data = Route.useLoaderData()
@@ -45,9 +47,9 @@ function Shell() {
   const freshHint = `最新一次抓取 ${latest}（北京时间）${nonLive ? ` · ${nonLive} 个指数不是实时数据` : ''}`
 
   return (
-    <div className="min-h-dvh bg-surface">
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
-        <div className="flex h-12 items-center gap-3 px-4 sm:px-6">
+    <div className="flex min-h-dvh flex-col bg-canvas">
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md">
+        <div className={`${SHELL_W} flex h-12 items-center gap-3`}>
           <Link to="/" className="flex min-h-8 min-w-0 shrink-0 items-center gap-2">
             <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-ink">
               <svg viewBox="0 0 32 32" className="h-3 w-3" aria-hidden="true" focusable="false">
@@ -73,7 +75,7 @@ function Shell() {
             <span aria-hidden="true" className={`h-[5px] w-[5px] shrink-0 rounded-full ${nonLive ? 'bg-amber' : 'bg-steel'}`} />
             <span className="hidden sm:inline">数据 </span>
             <span className="num">{dateRange}</span>
-            <span className="text-muted">·</span>
+            <span className="text-line-strong">·</span>
             <span className="hidden sm:inline">{nonLive ? `${nonLive} 个缓存 / 快照` : '实时'}</span>
             <span className="sm:hidden">{nonLive ? `${nonLive} 个非实时` : '实时'}</span>
           </p>
@@ -89,22 +91,14 @@ function Shell() {
 
       {atHome ? null : <IndexBar rows={ordered} />}
 
-      <main className="min-w-0">
+      <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
-        <footer className="w-full max-w-[880px] px-4 pb-10 pt-4 text-micro leading-relaxed text-muted sm:px-10">
-          仅供研究参考，不构成投资建议 ·{' '}
-          <Link to="/method" className="underline decoration-line hover:text-ink">
-            数据来源与口径
-          </Link>
-        </footer>
       </main>
     </div>
   )
 }
 
-/** 全站唯一的指数导航：10 个名字 + 状态点（钢蓝 = 已到水位）。
- *  进入详情页后把当前项滚到可见处 —— 排序是「触发在前」，刚点的那一行
- *  可能在横条最右端（390px 下最容易碰到）。 */
+/** 全站唯一的指数导航：10 个名字 + 状态点（钢蓝 = 已到水位）。 */
 function IndexBar({ rows }: { rows: OverviewRow[] }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const activeId = pathname.startsWith('/i/') ? pathname.slice(3) : ''
@@ -115,20 +109,24 @@ function IndexBar({ rows }: { rows: OverviewRow[] }) {
   }, [activeId])
 
   return (
-    <nav className="sticky top-12 z-20 flex h-11 items-center gap-0.5 overflow-x-auto border-b border-line bg-surface px-2 sm:px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {rows.map((row) => (
-        <Link
-          key={row.id}
-          ref={row.id === activeId ? activeRef : undefined}
-          to="/i/$indexId"
-          params={{ indexId: row.id }}
-          activeProps={{ className: 'bg-wash text-ink' }}
-          className="flex min-h-8 shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-small text-ink-2 hover:bg-wash"
-        >
-          {row.name}
-          <StatusDot status={railStatus(row)} />
-        </Link>
-      ))}
+    <nav className="sticky top-12 z-20 border-b border-line bg-canvas/90 backdrop-blur-md">
+      <div
+        className={`${SHELL_W} flex h-11 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
+      >
+        {rows.map((row) => (
+          <Link
+            key={row.id}
+            ref={row.id === activeId ? activeRef : undefined}
+            to="/i/$indexId"
+            params={{ indexId: row.id }}
+            activeProps={{ className: 'bg-surface text-ink shadow-[0_0_0_1px_var(--color-line)]' }}
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-2 text-small text-ink-2 hover:bg-wash"
+          >
+            {row.name}
+            <StatusDot status={railStatus(row)} />
+          </Link>
+        ))}
+      </div>
     </nav>
   )
 }

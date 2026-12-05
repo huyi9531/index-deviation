@@ -1,6 +1,5 @@
 import { Link, createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { fmtDate, fmtMonthDay, fmtPct } from '~/lib/format'
-import { Token } from '~/components/ui'
 import { inboxRows, fmtLevel, levelOf, nearestWater, triggerSideOfKey } from '~/lib/indices/view'
 import type { OverviewRow } from '~/lib/indices/types'
 
@@ -28,8 +27,7 @@ const NEAR_SHOWN = 3
  *
  * 缓存（cached）用 fetchedAt：那确实是最近一次成功抓取的时刻。
  * 快照（snapshot）必须用 `date`（末根 K 线的日期）——`fetchedAt` 是「本次读快照」的
- * 时刻，不是数据生成的时刻（架构第 13 条）。实测：日经225 的快照内容是 09-18 的，
- * fetchedAt 却是今天，写成「快照 · 12-04」等于把两个半月前的数据说成新的。
+ * 时刻，不是数据生成的时刻（架构第 13 条）。
  */
 function sourceTag(row: OverviewRow): string {
   return row.source === 'cached'
@@ -38,15 +36,9 @@ function sourceTag(row: OverviewRow): string {
 }
 
 /**
- * 首页只回答一个问题：现在有没有事。
- *
- * 三层，层级递减：
- *   ① 已触发 —— 一行一个，带证据级别、触发的哪条水位、当前偏离度；
- *   ② 最近 3 个还没进入 —— 名字 + 距离；
- *   ③ 其余名单 —— 一行小字，只给入口，不给数字。
- *
- * 2026-12 之前这里是「还没进入」列全 10 行 × 2 个数字：9 行永远是「一切正常」，
- * 把唯一的信号淹掉。同一屏不再重复「值得关注 N 个」这类计数（行内标签已经说了）。
+ * 首页 = 一屏。根节点按 `100dvh` 排高度，两张白卡用 flex 分配剩余空间：
+ * 行高随「今天有事几个」自动伸缩，不再固定 72px —— 6 行时松、10 行时紧，
+ * 页面本身不滚。这是「没有常数，只有函数」在布局上的用法。
  */
 function TodayPage() {
   const { rows } = shell.useLoaderData()
@@ -56,69 +48,88 @@ function TodayPage() {
   const date = rows.length ? Math.max(...rows.map((r) => r.date)) : 0
 
   return (
-    <div className="w-full max-w-[880px] px-4 pb-7 pt-5 sm:px-10 sm:pb-9 sm:pt-7">
-      <p className="text-micro uppercase tracking-[0.13em] text-muted">
-        今天 · <span className="num">{fmtDate(date)}</span>
-      </p>
-      <h1 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.025em] sm:text-hero">
+    <div className="mx-auto flex h-[calc(100dvh-49px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-5 sm:px-6 sm:pb-5 sm:pt-6">
+      <div className="shrink-0">
+        <p className="text-micro tracking-[0.13em] text-muted">
+          今天 · <span className="num">{fmtDate(date)}</span>
+        </p>
+        <h1 className="mt-1 text-[26px] font-semibold leading-[1.15] tracking-[-0.03em] sm:text-hero">
+          {hit.length > 0 ? (
+            <>
+              <span className="num text-steel">{hit.length}</span> 个指数触到标定水位
+            </>
+          ) : (
+            '没有指数触到标定水位'
+          )}
+        </h1>
+        <p className="mt-1 text-small leading-relaxed text-muted">
+          只看水位，不看分位。水位成立 ≠ 今天必涨，证据级别在详情页。
+        </p>
+      </div>
+
+      <div className="mt-3.5 flex min-h-0 flex-1 flex-col gap-3">
         {hit.length > 0 ? (
-          <>
-            <span className="num text-steel">{hit.length}</span> 个指数触到标定水位
-          </>
-        ) : (
-          '没有指数触到标定水位'
-        )}
-      </h1>
-
-      {hit.length > 0 ? (
-        <div className="mt-[26px] border-t border-line">
-          <div className="flex items-baseline gap-2.5 pt-3.5 text-micro uppercase tracking-[0.08em] text-muted">
-            <span>已到标定水位</span>
-          </div>
-          {hit.map((row) => (
-            <TriggerRow key={row.id} row={row} />
-          ))}
-        </div>
-      ) : null}
-
-      {top.length > 0 ? (
-        <div className={hit.length > 0 ? 'mt-[22px]' : 'mt-[26px] border-t border-line pt-3.5'}>
-          <div className="flex items-baseline gap-2.5 text-micro uppercase tracking-[0.08em] text-muted">
-            <span>还没进入 · 最接近的 {top.length} 个</span>
-            <span className="ml-auto normal-case tracking-normal">到最近一条水位</span>
-          </div>
-          <div className="mt-0.5">
-            {top.map((row) => (
-              <NearRow key={row.id} row={row} />
-            ))}
-          </div>
-          {rest.length > 0 ? (
-            <p data-rest-row="" className="mt-2 flex flex-wrap items-baseline gap-x-1 text-micro text-muted">
-              <span>其余 {rest.length} 个更远：</span>
-              {rest.map((row, i) => (
-                <span key={row.id}>
-                  {i > 0 ? <span className="mx-0.5 text-line-strong">·</span> : null}
-                  <Link
-                    to="/i/$indexId"
-                    params={{ indexId: row.id }}
-                    data-rest-name={row.name}
-                    className="hover:text-ink"
-                  >
-                    {row.name}
-                  </Link>
-                </span>
+          <section
+            style={{ flex: `${hit.length} 1 0%` }}
+            className="flex min-h-0 flex-col overflow-hidden rounded-[14px] bg-surface shadow-card"
+          >
+            <div className="flex h-8 shrink-0 items-center justify-between border-b border-line px-4 text-micro uppercase tracking-[0.08em] text-muted">
+              <span>已到标定水位</span>
+              <span>当前偏离度</span>
+            </div>
+            <div className="grid min-h-0 flex-1" style={{ gridAutoRows: 'minmax(42px, 1fr)' }}>
+              {hit.map((row) => (
+                <TriggerRow key={row.id} row={row} />
               ))}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+            </div>
+          </section>
+        ) : null}
 
-      <p className="mt-8 border-t border-line pt-3.5 text-micro leading-relaxed text-muted">
-        只看水位，不看分位。水位成立 ≠ 今天必涨，证据级别在详情页。
-        <Link to="/method" className="ml-1 underline decoration-line hover:text-ink">
-          口径
-        </Link>
-      </p>
+        {top.length > 0 ? (
+          <section
+            style={{ flex: `${top.length} 1 0%` }}
+            className="flex min-h-0 flex-col overflow-hidden rounded-[14px] bg-surface shadow-card"
+          >
+            <div className="flex h-8 shrink-0 items-center justify-between border-b border-line px-4 text-micro uppercase tracking-[0.08em] text-muted">
+              <span>还没进入 · 最接近的 {top.length} 个</span>
+              <span>到最近一条水位</span>
+            </div>
+            <div className="grid min-h-0 flex-1" style={{ gridAutoRows: 'minmax(42px, 1fr)' }}>
+              {top.map((row) => (
+                <NearRow key={row.id} row={row} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        <div className="flex shrink-0 items-baseline justify-between gap-4 px-1 text-micro text-muted">
+          <p className="min-w-0">
+            {rest.length > 0 ? (
+              <>
+                其余 {rest.length} 个更远：
+                {rest.map((row, i) => (
+                  <span key={row.id}>
+                    {i > 0 ? <span className="mx-1 text-line-strong">·</span> : null}
+                    <Link
+                      to="/i/$indexId"
+                      params={{ indexId: row.id }}
+                      data-rest-name={row.name}
+                      className="hover:text-ink"
+                    >
+                      {row.name}
+                    </Link>
+                  </span>
+                ))}
+              </>
+            ) : (
+              <span>全部指数都在水位上方或已列出</span>
+            )}
+          </p>
+          <Link to="/method" className="shrink-0 underline decoration-line hover:text-ink">
+            口径 · 不构成建议
+          </Link>
+        </div>
+      </div>
     </div>
   )
 }
@@ -148,47 +159,41 @@ function TriggerRow({ row }: { row: OverviewRow }) {
       data-trigger-key={key ?? ''}
       data-trigger-side={side}
       data-trigger-dev={dev.toFixed(2)}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 border-b border-line px-0.5 py-3 hover:bg-wash sm:grid-cols-[minmax(180px,1fr)_minmax(230px,1.2fr)_104px_14px] sm:py-[13px]"
+      className="grid grid-cols-[minmax(0,1fr)_auto_14px] items-center gap-x-4 border-t border-line px-4 first:border-t-0 hover:bg-wash"
     >
       <span className="min-w-0">
-        <b className="text-body font-semibold tracking-[-0.01em] sm:text-lead">{row.name}</b>
-      </span>
-
-      <span className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 sm:col-span-1">
-        <span
-          data-water-trigger={row.triggerGrade ?? 'none'}
-          className="inline-flex"
-          title={
-            weak
-              ? '已进入标定水位，但该水位的样本外（后半段）超额已翻负，只作历史参考线。'
-              : '已进入标定水位；证据级别见详情页。'
-          }
-        >
-          <Token tone={weak ? 'weak' : 'ok'}>{weak ? '证据薄弱' : '值得关注'}</Token>
-        </span>
-        <span className="truncate text-small text-muted">
-          {level !== null ? (
-            <>
-              已{side === 'up' ? '涨破' : '跌破'} {sideLabel} 日水位{' '}
-              <span className="num">{signedLevel(level, side)}</span>
-            </>
-          ) : (
-            '已进入标定水位'
-          )}
-        </span>
-        {row.source !== 'live' ? (
-          <span className="rounded bg-surface-2 px-1 py-0 text-micro font-medium text-amber">
-            {sourceTag(row)}
+        <b className="block truncate text-lead font-semibold tracking-[-0.015em]">{row.name}</b>
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-micro leading-[1.4] text-muted">
+          <span
+            data-water-trigger={row.triggerGrade ?? 'none'}
+            className={`font-semibold ${weak ? 'text-amber' : 'text-steel'}`}
+            title={
+              weak
+                ? '已进入标定水位，但该水位的样本外（后半段）超额已翻负，只作历史参考线。'
+                : '已进入标定水位；证据级别见详情页。'
+            }
+          >
+            {weak ? '证据薄弱' : '值得关注'}
           </span>
-        ) : null}
+          <span aria-hidden="true">·</span>
+          <span className="truncate">
+            已{side === 'up' ? '涨破' : '跌破'} {sideLabel} 日{' '}
+            <span className="num">{signedLevel(level, side)}</span>
+          </span>
+          {row.source !== 'live' ? (
+            <span className="font-medium text-amber">{sourceTag(row)}</span>
+          ) : null}
+        </span>
       </span>
 
-      <span className="col-start-2 row-start-1 text-right sm:col-start-3">
-        <span className="num block text-body font-medium text-ink sm:text-lead">{fmtPct(dev)}</span>
-        <span className="block text-micro text-muted">当前 · {sideLabel} 日</span>
+      <span className="text-right">
+        <span className="num block text-[26px] font-medium leading-none tracking-[-0.02em] text-ink">
+          {fmtPct(dev)}
+        </span>
+        <span className="mt-1 block text-micro leading-none text-muted">当前 · {sideLabel} 日</span>
       </span>
 
-      <span aria-hidden="true" className="hidden text-right text-kpi text-muted sm:block">
+      <span aria-hidden="true" className="text-right text-title text-line-strong">
         ›
       </span>
     </Link>
@@ -206,34 +211,36 @@ function NearRow({ row }: { row: OverviewRow }) {
       data-near-name={row.name}
       data-near-dir={n?.dir ?? ''}
       data-near-gap={n ? n.gapPct.toFixed(2) : ''}
-      className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line px-0.5 py-2 text-ink-2 hover:bg-wash sm:grid-cols-[1fr_190px_104px_14px] sm:py-[9px]"
+      className="grid grid-cols-[minmax(0,1fr)_auto_14px] items-center gap-x-4 border-t border-line px-4 text-ink-2 first:border-t-0 hover:bg-wash"
     >
-      <span className="text-body">{row.name}</span>
-      <span className="text-micro text-muted sm:text-small">
-        {n === null ? (
-          '无标定水位'
-        ) : (
-          <>
-            距 {sideLabel} 日{n.dir === 'up' ? '上涨侧' : ''}水位{' '}
-            <span className="num">
-              {n.dir === 'up' ? '+' : ''}
-              {fmtLevel(n.level)}%
-            </span>
-            {row.source !== 'live' ? (
-              <span className="ml-1.5 text-micro font-medium text-amber">{sourceTag(row)}</span>
-            ) : null}
-          </>
-        )}
+      <span className="min-w-0">
+        <span className="block truncate text-body font-medium">{row.name}</span>
+        <span className="mt-0.5 block truncate text-micro text-muted">
+          {n === null ? (
+            '无标定水位'
+          ) : (
+            <>
+              距 {sideLabel} 日{n.dir === 'up' ? '上涨侧' : ''}水位{' '}
+              <span className="num">
+                {n.dir === 'up' ? '+' : ''}
+                {fmtLevel(n.level)}%
+              </span>
+              {row.source !== 'live' ? (
+                <span className="ml-1.5 font-medium text-amber">{sourceTag(row)}</span>
+              ) : null}
+            </>
+          )}
+        </span>
       </span>
-      <span className="col-start-2 row-start-1 whitespace-nowrap text-right sm:col-start-3">
+      <span className="whitespace-nowrap text-right">
         {n === null ? null : (
           <>
             <span className="text-micro text-muted">{n.dir === 'up' ? '还需涨' : '还需跌'}</span>{' '}
-            <span className="num text-small text-ink">{n.gapPct.toFixed(1)}%</span>
+            <span className="num text-body text-ink">{n.gapPct.toFixed(1)}%</span>
           </>
         )}
       </span>
-      <span aria-hidden="true" className="hidden text-right text-title text-muted sm:block">
+      <span aria-hidden="true" className="text-right text-title text-line-strong">
         ›
       </span>
     </Link>

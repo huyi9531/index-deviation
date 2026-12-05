@@ -22,7 +22,7 @@ const chrome = spawn(CHROME, [
   '--no-sandbox',
   '--hide-scrollbars',
   `--remote-debugging-port=${PORT}`,
-  '--window-size=1440,1000',
+  '--window-size=1440,900',
   'about:blank',
 ])
 chrome.on('error', (e) => {
@@ -33,6 +33,8 @@ chrome.on('error', (e) => {
 async function cdpTarget() {
   for (let i = 0; i < 40; i++) {
     try {
+      // CDP 只在本机回环地址上提供 HTTP，不支持 TLS —— 这不是对外请求。
+      // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
       const r = await fetch(`http://127.0.0.1:${PORT}/json/list`)
       const list = await r.json()
       const page = list.find((t) => t.type === 'page')
@@ -92,46 +94,6 @@ async function goto(url) {
   await sleep(3500)
 }
 
-async function shot(name, selector = null, pad = 8) {
-  let clip
-  if (selector) {
-    const { result } = await send('Runtime.evaluate', {
-      expression: `(() => {
-        const el = document.querySelector(${JSON.stringify(selector)});
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return { x: r.x + window.scrollX, y: r.y + window.scrollY, w: r.width, h: r.height };
-      })()`,
-      returnByValue: true,
-    })
-    if (!result.value) {
-      console.log(`  ! 找不到 ${selector}`)
-      return
-    }
-    const v = result.value
-    clip = {
-      x: Math.max(0, v.x - pad),
-      y: Math.max(0, v.y - pad),
-      width: v.w + pad * 2,
-      height: v.h + pad * 2,
-      scale: 1,
-    }
-  } else {
-    const { result } = await send('Runtime.evaluate', {
-      expression: '({w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight})',
-      returnByValue: true,
-    })
-    clip = { x: 0, y: 0, width: result.value.w, height: Math.min(result.value.h, 6000), scale: 1 }
-  }
-  const res = await send('Page.captureScreenshot', {
-    format: 'png',
-    captureBeyondViewport: true,
-    clip,
-  })
-  writeFileSync(`${OUT}/${name}.png`, Buffer.from(res.data, 'base64'))
-  console.log(`  ✓ ${name}.png  ${Math.round(clip.width)}x${Math.round(clip.height)}`)
-}
-
 /** 把整页按纵向切成若干片，逐片截图 */
 async function slice(name, sliceH = 860, maxSlices = 14) {
   const { result } = await send('Runtime.evaluate', {
@@ -169,15 +131,29 @@ async function overflow(tag) {
   if (sw > cw) problems.push(`OVERFLOW ${tag}: ${sw} > ${cw}`)
 }
 
+/** 一屏检查：首页与详情页的目标是页面本身不滚（列表可内部伸缩）。 */
+async function fit(tag) {
+  const { result } = await send('Runtime.evaluate', {
+    expression: '({sh: document.documentElement.scrollHeight, ih: window.innerHeight})',
+    returnByValue: true,
+  })
+  const { sh, ih } = result.value
+  const ok = sh <= ih + 1
+  console.log(`  ${ok ? '✓ 一屏' : '✗ 需滚动'}  ${tag}  scrollHeight=${sh} innerHeight=${ih}`)
+  if (!ok) problems.push(`SCROLL ${tag}: ${sh} > ${ih}`)
+}
+
 console.log('— 总览 —')
 await goto(`${BASE}/`)
 await slice('overview', 860, 4)
 await overflow('/')
+await fit('/')
 
 console.log('— 指数详情 —')
 await goto(`${BASE}/i/sp500`)
 await slice('detail', 900, 6)
 await overflow('/i/sp500')
+await fit('/i/sp500')
 
 console.log('— 指数详情（创业板指，A 股口径）—')
 await goto(`${BASE}/i/chinext`)
@@ -195,13 +171,15 @@ await send('Emulation.setDeviceMetricsOverride', {
   mobile: true,
 })
 await goto(`${BASE}/`)
-await slice('mobile-overview', 800, 3)
+await slice('mobile-overview', 900, 3)
 await overflow('mobile /')
+await fit('mobile /')
 await goto(`${BASE}/i/sp500`)
-await slice('mobile-detail', 800, 6)
+await slice('mobile-detail', 900, 6)
 await overflow('mobile /i/sp500')
+await fit('mobile /i/sp500')
 await goto(`${BASE}/method`)
-await slice('mobile-method', 800, 4)
+await slice('mobile-method', 900, 4)
 await overflow('mobile /method')
 await send('Emulation.clearDeviceMetricsOverride')
 

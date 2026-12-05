@@ -548,7 +548,8 @@ export async function cachedJson<T>(
   // v4: 同行位置改展示超额（excess20）而非裸胜率
   // v18: 极简改版，DashboardPayload 删掉 hist / 四张阈值表 / analogs / eraSummary /
   //      baseline / chartMarks（证据页下线）。与 CACHE_VERSION 23 同步递增。
-  const url = `https://deviation-monitor.internal/payload/v19/${key}`
+  // v19: 删除日经225（10 → 9），与 CACHE_VERSION 24 同步递增。
+  const url = `https://deviation-monitor.internal/payload/v20/${key}`
   if (cache) {
     try {
       const hit = await cache.match(url)

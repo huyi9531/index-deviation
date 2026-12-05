@@ -78,7 +78,9 @@ interface Bundle {
 // v23: 极简改版，DashboardPayload 删掉 hist / 四张阈值表 / analogs / eraSummary /
 //      baseline / chartMarks（证据页下线）。**载荷结构变更**，必须递增。
 //      只改页面不递增会让热 isolate 在 TTL 里继续下发旧字段。
-const CACHE_VERSION = 23
+// v24: 删除日经225（指数集合 10 → 9）。结构没变但集合变了 —— 按第 3 条约定
+//      仍要抬版本，避免线上旧版本号下挂着含 n225 的前缀。
+const CACHE_VERSION = 24
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 

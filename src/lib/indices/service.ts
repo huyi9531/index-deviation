@@ -9,10 +9,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { INDICES, actionOf, indexById } from './registry'
-import { buildDashboard, buildOverviewRow, buildStats, extremesFor } from './queries'
+import { buildDashboard, buildOverviewRow } from './queries'
 import { buildSeries } from './series'
 import { actionBinding, triggeredSideOf, waterTriggered } from './stats'
-import type { ComputedSeries, DataMeta, EraId, MaKey, OverviewPayload, RangeId } from './types'
+import type { ComputedSeries, DataMeta, EraId, OverviewPayload, RangeId } from './types'
 
 const INDEX = z.string().min(1).max(32)
 const RANGE = z.enum(['5y', '10y', '20y', 'max'])
@@ -34,7 +34,6 @@ const ERA = z.enum([
   'since1990',
   'since2013',
 ])
-const MA = z.enum(['dev60', 'dev200'])
 
 interface Bundle {
   series: ComputedSeries
@@ -76,7 +75,10 @@ interface Bundle {
 //      页面都要渲染，邻域统计是总览最贵的一段 CPU）。**载荷结构变更**，递增。
 // v21: `actionBinding()` 没触发时改按**价格口径**选最近水位（旧实现用偏离度差，
 //      dev60/dev200 不在同一水平时不保序）—— 结构没变但 binding / bindingDev 的值变了。
-const CACHE_VERSION = 22
+// v23: 极简改版，DashboardPayload 删掉 hist / 四张阈值表 / analogs / eraSummary /
+//      baseline / chartMarks（证据页下线）。**载荷结构变更**，必须递增。
+//      只改页面不递增会让热 isolate 在 TTL 里继续下发旧字段。
+const CACHE_VERSION = 23
 /** 载荷缓存时长（秒）。日线一天更新一次，20 分钟足够 */
 const TTL = 60 * 20
 
@@ -169,36 +171,6 @@ export const getDashboard = createServerFn({ method: 'GET' })
     return cachedJson(`${version}:${range}:${era}`, TTL, async () =>
       buildDashboard(series, meta, range, era, actionOf(data.indexId)),
     )
-  })
-
-/** 单指数完整概率统计 */
-export const getStats = createServerFn({ method: 'GET' })
-  .validator(
-    z.object({
-      indexId: INDEX,
-      era: ERA.default('all'),
-      ma: MA.default('dev200'),
-      horizon: z.number().int().min(5).max(60).default(20),
-    }),
-  )
-  .handler(async ({ data }) => {
-    const { cachedJson } = await import('./source.server')
-    const { series, meta, version } = await loadBundle(data.indexId)
-    const era = data.era as EraId
-    const ma = data.ma as MaKey
-    return cachedJson(`s:${version}:${era}:${ma}:${data.horizon}`, TTL, async () =>
-      buildStats(series, meta, era, ma, data.horizon, actionOf(data.indexId)),
-    )
-  })
-
-/** 历史极值样本 */
-export const getExtremes = createServerFn({ method: 'GET' })
-  .validator(z.object({ indexId: INDEX, era: ERA.default('all') }))
-  .handler(async ({ data }) => {
-    const { cachedJson } = await import('./source.server')
-    const { series, meta, version } = await loadBundle(data.indexId)
-    const era = data.era as EraId
-    return cachedJson(`e:${version}:${era}`, TTL, async () => extremesFor(series, meta, era))
   })
 
 /**

@@ -422,22 +422,18 @@ export interface RevertSummary {
   medianDays: number
 }
 
+/**
+ * 详情页载荷。
+ *
+ * 2026-12 极简版只留页面真正渲染的字段；阈值表 / 同类位置 / 时代汇总 / 直方图 / 基准率
+ * 已从载荷删除（证据页下线）。结构变了，CACHE_VERSION 与 payload/vN 必须同步递增。
+ */
 export interface DashboardPayload {
   meta: DataMeta
   status: CurrentStatus
   range: RangeId
   era: EraId
   chart: ChartPayload
-  chartMarks: ChartMarks
-  hist: Histogram
-  /** 抄底扫描：60 日均线偏离度 */
-  dip60: ThresholdRow[]
-  /** 逃顶扫描：60 日均线偏离度 */
-  top60: ThresholdRow[]
-  dip200: ThresholdRow[]
-  top200: ThresholdRow[]
-  analogs: { dev60: AnalogAnswer; dev200: AnalogAnswer }
-  eraSummary: EraSummaryRow[]
   /** 行动水位；null 表示该口径历史上没有可用的超额 */
   actionLevel: {
     dev60: number | null
@@ -445,8 +441,6 @@ export interface DashboardPayload {
     up60: number | null
     up200: number | null
   }
-  /** 不设条件的基准表现（当前 era 窗口内） */
-  baseline: BaselineStat[]
 }
 
 export interface StatsPayload {

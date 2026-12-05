@@ -1,43 +1,28 @@
 /**
  * 载荷构建（同构纯函数，不碰任何服务端 API）。
  * 只在 server function 的 handler 里被调用。
+ *
+ * 2026-12 极简改版：dashboard 只保留页面真正渲染的字段
+ * （meta / status / chart / actionLevel）。阈值表、同类位置超额、时代汇总、
+ * 直方图与基准率都不再随载荷下发 —— 证据页已删，那些字段没人读，
+ * 却每次详情页 loader 都要算一遍（免费版 Worker 的 CPU 预算很紧）。
+ *
+ * 统计原语仍留在 stats.ts（tree-shaking 会让未引用部分不进产物）；
+ * 要恢复「历史证据」能力时，重建的是这里的载荷与对应页面，不用重写统计。
  */
-import {
-  histogram,
-  indexOfDate,
-  rangeStartIndex,
-  sampleIndices,
-  ymdToIso,
-} from './series'
-import {
-  baselineRates,
-  currentStatus,
-  eraWindow,
-  extremePoints,
-  neighborhoodStats,
-  triggeredLevel,
-  newcombeDiff,
-  revertStats,
-  gradeOfTriggered,
-  thresholdRow,
-  thresholdTable,
-} from './stats'
+import { rangeStartIndex, sampleIndices, ymdToIso } from './series'
+import { currentStatus, gradeOfTriggered, triggeredLevel } from './stats'
 import {
   erasForMarket,
   RANGES,
-  type AnalogAnswer,
-  type ChartMarks,
   type ChartPayload,
   type ComputedSeries,
   type DashboardPayload,
   type DataMeta,
   type Era,
   type EraId,
-  type EraSummaryRow,
-  type MaKey,
   type OverviewRow,
   type RangeId,
-  type StatsPayload,
   type ThresholdRow,
 } from './types'
 import type { ActionLevels, IndexDef, MarketId } from './registry'
@@ -104,107 +89,6 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100
 }
 
-function marksFor(s: ComputedSeries, from: number): ChartMarks {
-  const at = (i: number, values: number[]) => ({
-    date: s.dates[i],
-    value: round2(values[i]),
-  })
-  const argMin = (values: number[]) => {
-    let best = from
-    for (let i = from; i < values.length; i++) if (values[i] < values[best]) best = i
-    return best
-  }
-  const argMax = (values: number[]) => {
-    let best = from
-    for (let i = from; i < values.length; i++) if (values[i] > values[best]) best = i
-    return best
-  }
-  return {
-    minDev60: at(argMin(s.dev60), s.dev60),
-    maxDev60: at(argMax(s.dev60), s.dev60),
-    minDev200: at(argMin(s.dev200), s.dev200),
-    maxDev200: at(argMax(s.dev200), s.dev200),
-    lowClose: at(argMin(s.close), s.close),
-    highClose: at(argMax(s.close), s.close),
-  }
-}
-
-/** 「同类位置」样本下限：低于此数参考价值有限（与方法页口径一致），超额如实给 null */
-const ANALOG_MIN_SAMPLES = 30
-
-function analog(s: ComputedSeries, key: MaKey, era: Era): AnalogAnswer {
-  const center = s[key][s.dates.length - 1]
-  const { row, indices, firstTouch } = neighborhoodStats(s, key, era, center, 1)
-  const h20 = row.horizons.find((x) => x.days === 20)
-  const h60 = row.horizons.find((x) => x.days === 60)
-
-  const window = eraWindow(s, era)
-  const base20 = baselineRates(s, window).find((b) => b.days === 20)?.winRate
-  const win20 = h20?.winRate ?? Number.NaN
-
-  // 置信区间的样本量：点估计是**交易日加权**的（回答「处于这个位置时平均会怎样」，
-  // 用户可能在第 1 天也可能在第 40 天看到信号），但 n 用**独立信号段数** ——
-  // 同一段内的前瞻收益高度相关，拿交易日当 n 会把区间压得假窄。
-  // 常态侧同理，按非重叠 20 日块折算。
-  const n1 = firstTouch.filter((i) => i + 20 < s.dates.length).length
-  const n0 = Math.max(1, Math.floor((window.to - window.from) / 20))
-
-  const usable =
-    Number.isFinite(win20) && Number.isFinite(base20) && indices.length >= ANALOG_MIN_SAMPLES
-
-  const excess20 = usable ? round2((win20 - (base20 as number)) * 100) : null
-  const ci = usable ? newcombeDiff(win20, n1, base20 as number, n0) : null
-  const excessCi20: [number, number] | null =
-    ci && Number.isFinite(ci[0]) && Number.isFinite(ci[1])
-      ? [round2(ci[0] * 100), round2(ci[1] * 100)]
-      : null
-
-  return {
-    center: round2(center),
-    sampleDays: indices.length,
-    episodes: firstTouch.length,
-    win20,
-    excess20,
-    excessCi20,
-    avg20: h20?.avg ?? 0,
-    median20: h20?.median ?? 0,
-    win60: h60?.winRate ?? Number.NaN,
-    avg60: h60?.avg ?? 0,
-    worst60: h60?.worst ?? 0,
-  }
-}
-
-/**
- * 行动水位在各历史时期的表现。
- *
- * level 为 null（该指数此口径无标定水位）时，用一个永不触发的探针值，
- * 让表格如实输出「各时期 0 次信号」，而不是随便挑一档来填格子。
- */
-export function eraSummary(
-  s: ComputedSeries,
-  market: MarketId,
-  key: MaKey,
-  level: number | null,
-): EraSummaryRow[] {
-  const probe = level ?? -9999
-  return activeErasFor(market, s.dates[0]).map((era) => {
-    const w = eraWindow(s, era)
-    const row = thresholdRow(s, key, w, probe, 'below')
-    return {
-      id: era.id,
-      label: era.label,
-      note: era.note,
-      years: rangeYearsLabel(s, w),
-      samples: row.sampleDays,
-      episodes: row.episodes,
-      win20: row.horizons.find((h) => h.days === 20)?.winRate ?? Number.NaN,
-      avg20: row.horizons.find((h) => h.days === 20)?.avg ?? 0,
-      win60: row.horizons.find((h) => h.days === 60)?.winRate ?? Number.NaN,
-      avg60: row.horizons.find((h) => h.days === 60)?.avg ?? 0,
-    }
-  })
-}
-
 export function buildDashboard(
   s: ComputedSeries,
   meta: DataMeta,
@@ -213,103 +97,27 @@ export function buildDashboard(
   action: ActionLevels,
 ): DashboardPayload {
   const era = eraById(meta.market, eraId)
-  const w = eraWindow(s, era)
   const from = rangeStartIndex(s, range)
-  const marks = marksFor(s, from)
-
-  const chart = chartFor(s, from, [
-    indexOfDate(s.dates, marks.minDev60.date),
-    indexOfDate(s.dates, marks.maxDev60.date),
-    indexOfDate(s.dates, marks.minDev200.date),
-    indexOfDate(s.dates, marks.maxDev200.date),
-    indexOfDate(s.dates, marks.lowClose.date),
-    indexOfDate(s.dates, marks.highClose.date),
-  ])
 
   return {
     meta,
     status: currentStatus(s, era, action),
     range,
     era: eraId,
-    chart,
-    chartMarks: marks,
-    hist: histogram(s.dev60.slice(w.from, w.to), s.dev200.slice(w.from, w.to), 56),
-    dip60: thresholdTable(s, 'dev60', era, 'below'),
-    top60: thresholdTable(s, 'dev60', era, 'above'),
-    dip200: thresholdTable(s, 'dev200', era, 'below'),
-    top200: thresholdTable(s, 'dev200', era, 'above'),
-    analogs: {
-      dev60: analog(s, 'dev60', era),
-      dev200: analog(s, 'dev200', era),
-    },
-    eraSummary: eraSummary(s, meta.market, 'dev200', action.dev200),
+    chart: chartFor(s, from, []),
     actionLevel: {
       dev60: action.dev60,
       dev200: action.dev200,
       up60: action.up60,
       up200: action.up200,
     },
-    baseline: baselineRates(s, w),
-  }
-}
-
-export function buildStats(
-  s: ComputedSeries,
-  meta: DataMeta,
-  eraId: EraId,
-  ma: MaKey,
-  horizon: number,
-  action: ActionLevels,
-): StatsPayload {
-  const era = eraById(meta.market, eraId)
-  const w = eraWindow(s, era)
-
-  // 各时期 × 各阈值的胜率矩阵：用来直观看到「QE 时代 / 2016 后胜率抬升」。
-  // 阈值档位必须按均线口径区分：60 日偏离度的波动幅度远小于 200 日，
-  // 用同一组档位会出现整列空白。
-  const levels = ma === 'dev60' ? [-2, -4, -6, -8, -10, -12] : [-4, -6, -8, -10, -12, -15]
-  const eraByThreshold = levels.map((threshold) => ({
-    threshold,
-    cells: activeErasFor(meta.market, s.dates[0]).map((e) => {
-      const row = thresholdRow(s, ma, eraWindow(s, e), threshold, 'below')
-      const h = row.horizons.find((x) => x.days === horizon) ?? row.horizons[0]
-      return {
-        id: e.id,
-        label: e.label,
-        winRate: h.winRate,
-        samples: row.sampleDays,
-        avg: h.avg,
-      }
-    }),
-  }))
-
-  return {
-    meta,
-    era: eraId,
-    ma,
-    horizon,
-    dip: thresholdTable(s, ma, era, 'below'),
-    top: thresholdTable(s, ma, era, 'above'),
-    revert: {
-      dip: {
-        level: REVERT_LEVEL,
-        ...revertStats(s, ma, era, REVERT_LEVEL, 'below'),
-      },
-      top: {
-        level: REVERT_LEVEL,
-        ...revertStats(s, ma, era, REVERT_LEVEL, 'above'),
-      },
-    },
-    eraByThreshold,
-    eraSummary: eraSummary(s, meta.market, ma, ma === 'dev60' ? action.dev60 : action.dev200),
-    baseline: baselineRates(s, w),
   }
 }
 
 /**
- * 总览页用的单指数摘要。
- * 只算「一行需要的东西」：当前值、同类位置超额、距水位、迷你线。
- * 刻意不做全量阈值表 —— 那是详情页的活儿。
+ * 总览 / 左栏用的单指数摘要。
+ * 只算「一行需要的东西」：当前值、是否触发、触发的是哪条、证据级别、数据来源。
+ * 刻意不做任何邻域统计 —— 它由 _shell 的 loader 在每个页面都调用一次。
  */
 export function buildOverviewRow(
   s: ComputedSeries,
@@ -334,11 +142,6 @@ export function buildOverviewRow(
     source: meta.source,
     fetchedAt: meta.fetchedAt,
   }
-}
-
-export function extremesFor(s: ComputedSeries, meta: DataMeta, eraId: EraId) {
-  const era = eraById(meta.market, eraId)
-  return extremePoints(s, 'dev200', era, 10)
 }
 
 export function rangeLabelOf(range: RangeId): string {

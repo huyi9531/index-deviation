@@ -59,11 +59,6 @@ const PROBES = {
     20180126: 33154.12,
   },
   hstech: {},
-  n225: {
-    19891229: 38915.87,
-    20081027: 7162.9,
-    20240222: 39098.68,
-  },
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

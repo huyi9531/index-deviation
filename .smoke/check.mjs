@@ -28,10 +28,9 @@ const checks = [
       '科创50',
       '恒生指数',
       '恒生科技',
-      '日经225',
-      // 一句话状态 + 数据新鲜度
+      // 一句话状态 + 数据新鲜度。首页只留标题与列表：解释句已删（口径页仍有），
+      // 日期由顶栏的数据区间负责，不在正文重复。
       '触到标定水位',
-      '只看水位，不看分位',
       '最新一次抓取',
       '北京时间',
     ],
@@ -67,7 +66,6 @@ const checks = [
   ['/i/star50', ['科创50', '¥'], ['含回溯段', '到 -16% 水位'], 200],
   // ── 港股 / 日本 ────────────────────────────────────────────────────
   ['/i/hsi', ['恒生指数', 'HK$'], ['含回溯段', '1970 年后'], 200],
-  ['/i/n225', ['日经225', 'JP¥'], ['含回溯段', '1970 年后'], 200],
   [
     '/i/hstech',
     ['恒生科技', 'HK$', '含回溯段', '并非真实可交易历史'],
@@ -137,7 +135,6 @@ const apiPaths = [
   '/api/star50',
   '/api/hsi',
   '/api/hstech',
-  '/api/n225',
   '/api/all',
   '/api/nope',
 ]
@@ -147,7 +144,7 @@ for (const path of apiPaths) {
   let summary
   if (path === '/api/all') {
     summary = `count=${json.count} actionable=${json.actionable}`
-    if (json.count !== 10) bad++
+    if (json.count !== 9) bad++
   } else if (json.ok) {
     if (!['us', 'cn', 'hk', 'jp'].includes(json.market)) bad++
     // 回归护栏：数据来源只允许这三态，且每一态都必须在 UI 上有对应展示。
@@ -407,7 +404,7 @@ for (const path of apiPaths) {
 {
   const problems = []
   let checked = 0
-  for (const id of ['sp500', 'nasdaq', 'hs300', 'a500', 'csi500', 'chinext', 'star50', 'hsi', 'hstech', 'n225']) {
+  for (const id of ['sp500', 'nasdaq', 'hs300', 'a500', 'csi500', 'chinext', 'star50', 'hsi', 'hstech']) {
     const html = await (await fetch(`${B}/i/${id}`)).text()
     const decoded = html.replace(/&amp;/g, '&').replace(/&quot;/g, '"')
     // 内嵌载荷里 indexId 只在详情 meta 出现，用它锚定，避免抓到 overview 第一行。

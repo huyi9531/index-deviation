@@ -31,7 +31,6 @@ const INDICES = [
   { id: 'star50', market: 'cn', action: { dev60: -4, dev200: -16 } },
   { id: 'hsi', market: 'hk', action: { dev60: -7, dev200: -14 } },
   { id: 'hstech', market: 'hk', action: { dev60: -8, dev200: -20 } },
-  { id: 'n225', market: 'jp', action: { dev60: -10, dev200: -18 } },
 ]
 
 /** 与 src/lib/indices/types.ts 的 ERAS_US / ERAS_CN / ERAS_HK / ERAS_JP 一致 */

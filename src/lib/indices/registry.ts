@@ -22,14 +22,13 @@ export type IndexId =
   | 'star50'
   | 'hsi'
   | 'hstech'
-  | 'n225'
 
 /** 市场。决定历史分段口径（见 types.ts 的 ERAS_BY_MARKET）与货币符号 */
 export type MarketId = 'us' | 'cn' | 'hk' | 'jp'
 
 /**
  * 数据源。
- *   yahoo     —— 美股指数与日经225（^GSPC 自 1950 年、^N225 自 1965 年）
+ *   yahoo     —— 美股指数（^GSPC 自 1950 年、^NDX 自 1985 年）与恒生指数的末位备源
  *   eastmoney —— 东方财富 push2his（A 股与港股，**带盘中实时值**，但会被按路径封 IP）
  *   tencent   —— 腾讯行情（A 股与港股，唯一「CF 边缘可达 + 带盘中实时值」的免费源）
  *   sina      —— 新浪财经（A 股，1023 根上限，只有收盘后数据）
@@ -40,8 +39,6 @@ export type MarketId = 'us' | 'cn' | 'hk' | 'jp'
  *       所以 A 股不能走 Yahoo。
  * 注 2：港股也走腾讯/东财，因为 Yahoo 对恒生科技指数只有 1 根 K 线
  *       （HSTECH.HK 与 ^HSTECH 都没有历史），拿不到统计样本。
- * 注 3：日经225 反过来 —— 东方财富没有这只指数（100.N225 / 100.NIKKEI 在三个
- *       push2his host 上均返回空），而 Yahoo 有 15170 根且自 1965 年起。
  * 注 4（2026-09-24 实测，多源化的起因）：东财 kline 路径从 CF 边缘**三个 host 全 520**，
  *       本机住宅 IP 连打之后也被掐 → 单源方案下 A 股/港股 7 个标的会集体退到兜底。
  *       而中证/国证官网（编制方）与腾讯 proxy 主机从边缘**都能直接拿到**，
@@ -62,11 +59,11 @@ export type ProviderId = 'yahoo' | 'eastmoney' | 'tencent' | 'sina' | 'csindex' 
  * ② 不过就不算 robust（四档分级见 `EvidenceGrade`，每格的具体级别见 `EVIDENCE`）。
  *
  * 为什么改成「两半段都要」：旧规则只看全样本点估计，于是 22/26 个候选指数都能标出水位
- * （一个放过 85% 的筛子不叫筛子），而且样本外一测就翻负。重标实测：20 格里只有 4 格
+ * （一个放过 85% 的筛子不叫筛子），而且样本外一测就翻负。重标实测：18 格里只有 4 格
  * 能同时满足两半段，12 格样本外已翻负 —— 那些格子仍然保留（作为「历史参考线」有意义），
  * 但 UI 上必须标成「证据薄弱」，不得用暗示行动的措辞。
  *
- * ⚠️ 还试过更严的口径：「置信下界 ≥ +3pp」（要求统计显著）。**它会把 20 格全部清零**，
+ * ⚠️ 还试过更严的口径：「置信下界 ≥ +3pp」（要求统计显著）。**它会把 18 格全部清零**，
  * 而且有个反直觉的后果 —— 12~30 段独立信号时区间半宽就有 ±20~30pp，要求下界 ≥ +3pp
  * 等于要求超额 ≥ 25pp，于是它系统性地**选中最深的那一档**，与「取最浅档」的意图相反，
  * 水位会深到几乎永不触发。所以最终没采用显著性门槛。
@@ -92,7 +89,7 @@ export interface ActionLevels {
    * 上涨侧要「之后表现差」（超额 ≤ −3pp）。标定命令：`node .smoke/calibrate.mjs --side=up`。
    *
    * 10 个指数里只标出 10 格（对比下跌侧 19 格）。A 股宽基（沪深300 / 中证A500 /
-   * 中证500）与日经 225 全部为 null —— 它们全样本上「涨了还涨」，是动量而不是回归，
+   * 中证500）全部为 null —— 它们全样本上「涨了还涨」，是动量而不是回归，
    * 标「偏高」没有依据。这不是漏标。
    */
   up60: number | null
@@ -129,7 +126,6 @@ export const EVIDENCE: Record<
   star50: { dev60: 'robust', dev200: 'fragile', up60: 'robust', up200: 'fragile' },
   hsi: { dev60: 'fragile', dev200: 'fragile', up60: 'fragile', up200: 'fragile' },
   hstech: { dev60: 'fragile', dev200: 'fragile', up60: 'robust', up200: 'fragile' },
-  n225: { dev60: 'fragile', dev200: 'fragile', up60: 'none', up200: 'none' },
 }
 
 /**
@@ -242,10 +238,9 @@ export const CHART_SITE = '百度股市通'
  *   科创50        -4%   robust                  -16%  fragile
  *   恒生指数       -7%   fragile                 -14%  fragile
  *   恒生科技       -8%   fragile                 -20%  fragile
- *   日经225       -10%  fragile                 -18%  fragile
  *
  * 分级含义（页面按 EVIDENCE_LABEL 展示，`EVIDENCE` 表是 UI 的读取处）：
- *   robust  全样本与前后两半段都成立 —— 20 格里只有 4 格
+ *   robust  全样本与前后两半段都成立 —— 18 格里只有 4 格
  *   eraOnly 全样本不成立，但当前时代窗口内成立（只在当下这个市场阶段有效）
  *   fragile 全样本成立但**样本外已翻负** —— 保留为参考线，UI 必须标「证据薄弱」
  *   none    无水位（纳斯达克100 的 dev200 是唯一一格）
@@ -255,7 +250,7 @@ export const CHART_SITE = '百度股市通'
  *   「统计上已验证的买卖信号」来读**。UI 上的「值得关注」只在 robust / eraOnly
  *   出现，fragile 一律写「已进入水位 · 证据薄弱」。
  *
- * ⚠️ 曾试过更严的口径「置信下界 ≥ +3pp」并要求采纳 —— **它会把 20 格全部清零**，
+ * ⚠️ 曾试过更严的口径「置信下界 ≥ +3pp」并要求采纳 —— **它会把 18 格全部清零**，
  *   而且反直觉：12~30 段独立信号时区间半宽就有 ±20~30pp，要求下界 ≥ +3pp
  *   等于要求超额 ≥ 25pp，于是它系统性地选中最深的那一档，与「取最浅档」的意图相反。
  *   所以最终用「两半段都要 ≥ +3pp」这个**稳健性**门槛，而不是显著性门槛。
@@ -303,7 +298,7 @@ export const INDICES: readonly IndexDef[] = [
     liveSince: 0,
     // Baidu 的纳斯达克100 用 NDX（不是 ^NDX，也不是综合指数 IXIC）
     chartUrl: 'https://finance.baidu.com/index/us-NDX',
-    // dev60 -10% 是 eraOnly：全样本 10 档全负（十个指数里唯一 20 格全负的），
+    // dev60 -10% 是 eraOnly：全样本 10 档全负（十个指数里唯一 18 格全负的），
     // 但 2010 年后窗口里成立 —— 只在当下这个市场阶段有效，UI 会标「仅当前时代」。
     // dev200 仍为 null（全站唯一一格 none）：全样本与当前时代窗口都为负，如实空着，不硬凑。
     action: { dev60: -10, dev200: null, up60: 4, up200: 20 },
@@ -320,7 +315,7 @@ export const INDICES: readonly IndexDef[] = [
     liveSince: 20050408,
     chartUrl: 'https://finance.baidu.com/index/ab-000300',
     // dev60 -4%（eraOnly）：全样本 10 档全负，但 2019 年后窗口里成立。
-    // dev200 -8%（robust）：全样本与前后两半段都成立 —— 20 格里 4 格 robust 之一。
+    // dev200 -8%（robust）：全样本与前后两半段都成立 —— 18 格里 4 格 robust 之一。
     // 旧值是 -12%，重标后按「最浅达标档」收到 -8%。
     action: { dev60: -4, dev200: -8, up60: null, up200: null },
   },
@@ -367,7 +362,7 @@ export const INDICES: readonly IndexDef[] = [
     currency: 'CNY',
     liveSince: 20100601,
     chartUrl: 'https://finance.baidu.com/index/ab-399006',
-    // 两个口径都是 robust（全样本与前后两半段都成立）—— 20 格里 4 格 robust 它占了两格。
+    // 两个口径都是 robust（全样本与前后两半段都成立）—— 18 格里 4 格 robust 它占了两格。
     // dev60 旧值 -8% 偏深，重标后收到 -4%。
     action: { dev60: -4, dev200: -12, up60: 4, up200: null },
   },
@@ -422,21 +417,6 @@ export const INDICES: readonly IndexDef[] = [
     chartUrl: 'https://finance.baidu.com/index/hk-HZ2083',
     action: { dev60: -8, dev200: -20, up60: 6, up200: 30 },
   },
-  // ── 日本（2026-09 新增）───────────────────────────────────────────────
-  {
-    id: 'n225',
-    market: 'jp',
-    providers: ['yahoo'],
-    symbol: '^N225',
-    name: '日经225',
-    enName: 'Nikkei 225',
-    ticker: 'N225',
-    currency: 'JPY',
-    // 数据源自 1965-01-05 起，晚于该指数公开发布（1950 年），所以没有回溯段。
-    liveSince: 0,
-    chartUrl: 'https://finance.baidu.com/index/jp-NK225',
-    action: { dev60: -10, dev200: -18, up60: null, up200: null },
-  },
 ] as const
 
 export const DEFAULT_INDEX_ID: IndexId = 'sp500'
@@ -467,7 +447,7 @@ const CURRENCY_SYMBOL: Record<IndexDef['currency'], string> = {
   CNY: '¥',
   HKD: 'HK$',
   // ¥ 有两个所有者（人民币 / 日元），总览页上会同时出现两者的点位，
-  // 而数量级差一个量级（沪深300 四千多 vs 日经225 六万多）。
+  // 而数量级差一个量级（沪深300 四千多 vs 纳斯达克100 两万多）。
   // 所以日元刻意写成 JP¥ 消歧 —— 不是标准写法，但比让读者猜「这个 ¥ 是哪个」好。
   JPY: 'JP¥',
 }

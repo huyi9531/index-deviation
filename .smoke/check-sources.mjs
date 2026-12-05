@@ -42,7 +42,7 @@ const COVERAGE = {
   csindex: ['hs300', 'a500', 'csi500', 'star50'],
   cnindex: ['chinext'],
   sina: ['hs300', 'a500', 'csi500', 'chinext', 'star50'],
-  yahoo: ['sp500', 'nasdaq', 'n225', 'hsi'],
+  yahoo: ['sp500', 'nasdaq', 'hsi'],
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -174,7 +174,6 @@ if (SKIP_SLOW) {
   // ── ⑤ 不该覆盖的组合必须返回 null ───────────────────────────────────────
   const NOT_COVERED = [
     ['yahoo', 'hs300'],
-    ['sina', 'n225'],
     ['tencent', 'sp500'],
     ['csindex', 'hstech'],
     ['cnindex', 'hs300'],

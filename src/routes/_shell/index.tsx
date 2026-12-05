@@ -45,29 +45,20 @@ function TodayPage() {
   const { hit, near } = inboxRows(rows)
   const top = near.slice(0, NEAR_SHOWN)
   const rest = near.slice(NEAR_SHOWN)
-  const date = rows.length ? Math.max(...rows.map((r) => r.date)) : 0
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-49px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-5 sm:px-6 sm:pb-5 sm:pt-6">
-      <div className="shrink-0">
-        <p className="text-micro tracking-[0.13em] text-muted">
-          今天 · <span className="num">{fmtDate(date)}</span>
-        </p>
-        <h1 className="mt-1 text-[26px] font-semibold leading-[1.15] tracking-[-0.03em] sm:text-hero">
-          {hit.length > 0 ? (
-            <>
-              <span className="num text-steel">{hit.length}</span> 个指数触到标定水位
-            </>
-          ) : (
-            '没有指数触到标定水位'
-          )}
-        </h1>
-        <p className="mt-1 text-small leading-relaxed text-muted">
-          只看水位，不看分位。水位成立 ≠ 今天必涨，证据级别在详情页。
-        </p>
-      </div>
+    <div className="mx-auto flex h-[calc(100dvh-49px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5">
+      <h1 className="shrink-0 text-[26px] font-semibold leading-[1.15] tracking-[-0.03em] sm:text-hero">
+        {hit.length > 0 ? (
+          <>
+            <span className="num text-steel">{hit.length}</span> 个指数触到标定水位
+          </>
+        ) : (
+          '没有指数触到标定水位'
+        )}
+      </h1>
 
-      <div className="mt-3.5 flex min-h-0 flex-1 flex-col gap-3">
+      <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
         {hit.length > 0 ? (
           <section
             style={{ flex: `${hit.length} 1 0%` }}
@@ -121,9 +112,7 @@ function TodayPage() {
                   </span>
                 ))}
               </>
-            ) : (
-              <span>全部指数都在水位上方或已列出</span>
-            )}
+            ) : null}
           </p>
           <Link to="/method" className="shrink-0 underline decoration-line hover:text-ink">
             口径 · 不构成建议

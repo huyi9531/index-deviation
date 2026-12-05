@@ -4,7 +4,7 @@
  * 策略：
  *   1. 内存缓存（同一 isolate 复用，TTL 内直接命中）
  *   2. Cloudflare Cache API（跨 isolate 共享，TTL 内直接命中）
- *   3. 实时拉取实时源：美股 / 日经225 走 Yahoo Finance chart API，
+ *   3. 实时拉取实时源：美股走 Yahoo Finance chart API，
  *      A 股 / 港股走东方财富 push2his（按指数注册表里的 provider 派发）
  *   4. 全部失败 → 回落到打包进 bundle 的离线快照，看板永不空白
  *
@@ -22,7 +22,6 @@ import csi500Seed from '~/data/csi500-daily.csv?raw'
 import hs300Seed from '~/data/hs300-daily.csv?raw'
 import hsiSeed from '~/data/hsi-daily.csv?raw'
 import hstechSeed from '~/data/hstech-daily.csv?raw'
-import n225Seed from '~/data/n225-daily.csv?raw'
 import nasdaqSeed from '~/data/nasdaq-daily.csv?raw'
 import sp500Seed from '~/data/sp500-daily.csv?raw'
 import { dropIncompleteLastBar } from './calendar'
@@ -60,7 +59,6 @@ const SEEDS: Record<string, string> = {
   star50: star50Seed,
   hsi: hsiSeed,
   hstech: hstechSeed,
-  n225: n225Seed,
 }
 
 /** 实时数据缓存时长（基准值）：20 分钟。日线在收盘后更新一次，够用 */

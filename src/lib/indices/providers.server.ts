@@ -68,7 +68,7 @@ function bareCode(def: IndexDef): string | null {
  *   `1.000300` → `sh000300`（1 = 上交所）
  *   `0.399006` → `sz399006`（0 = 深交所）
  *   `100.HSI`  → `hkHSI`
- * 非 A 股/港股（美股、日经）返回 null —— 这两个源都不覆盖。
+ * 非 A 股/港股（美股）返回 null —— 这两个源都不覆盖。
  */
 function eastAsiaSymbol(def: IndexDef): string | null {
   const [prefix, code] = def.symbol.split('.')
@@ -377,7 +377,7 @@ export async function fetchEastmoney(def: IndexDef, o: FetchOptions): Promise<Fe
   return null
 }
 
-// ── Yahoo（美股 / 日经；一直是稳的，保持主源）────────────────────────────────
+// ── Yahoo（美股主源 / 恒生指数的末位备源）──────────────────────────────────
 
 /** 统一从 1948 年拉起，保证 200 日均线有足够预热期 */
 const YAHOO_START_UNIX = Math.floor(Date.UTC(1948, 0, 1) / 1000)

@@ -17,8 +17,6 @@ const PATHS = [
   '/i/a500',
   '/i/csi500',
   '/i/chinext',
-  '/stats/sp500',
-  '/stats/hs300',
   '/method',
 ]
 

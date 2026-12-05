@@ -14,7 +14,7 @@
  *      （现状 24.8px —— 分段控件是手机上切 200/60 日线与时代的主路径。）
  *
  * 另附一段**报告**（不参与判定）：每页 ≥10 字的解释性文本有几处、共多少字。
- * 这个数字用来对拍「砍解释」前后的变化（证据页 993 → ≤780，详情 466 → ≤340）。
+ * 这个数字用来对拍「砍解释」前后的变化（2026-12 极简版：详情 ≈180 字、口径页 ≈980 字）。
  */
 import { spawn } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -22,7 +22,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const PORT = 9351
 const BASE = process.env.BASE ?? 'http://localhost:3000'
-const ROUTES = ['/', '/i/sp500', '/stats/sp500', '/method']
+const ROUTES = ['/', '/i/sp500', '/method']
 const MIN_TAP = 32
 const MIN_CONTRAST = 4.5
 const MAX_FONT_STEPS = 8

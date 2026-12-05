@@ -150,7 +150,7 @@ export const TRIGGER_LABEL: Record<EvidenceGrade, string | null> = {
 export const EVIDENCE_LABEL: Record<EvidenceGrade, string> = {
   robust: '全样本与前后两半段都成立',
   eraOnly: '仅当前时代成立',
-  fragile: '证据薄弱：样本外已翻负',
+  fragile: '样本外已翻负，只作参考线',
   none: '无统计优势',
 }
 

@@ -45,7 +45,7 @@ export const horizonParam = z.coerce
   .optional()
   .catch(undefined)
 
-export const DEFAULT_RANGE: RangeId = '10y'
+export const DEFAULT_RANGE: RangeId = '5y'
 export const DEFAULT_ERA: EraId = 'all'
 export const DEFAULT_MA: MaKey = 'dev200'
 export const DEFAULT_HORIZON = 20

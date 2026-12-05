@@ -113,13 +113,13 @@ function DetailPage() {
           : '无标定水位'
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-49px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5 lg:flex-row lg:gap-7">
+    <div className="mx-auto flex h-[calc(100dvh-49px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5">
       <IndexRail rows={ordered} current={indexId} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <MobileRail rows={ordered} current={indexId} />
 
-        <div className="flex min-h-0 flex-1 flex-col pt-2 lg:pt-0">
+        <div className="flex min-h-0 flex-1 flex-col pt-2 min-[1400px]:pt-0">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <h1 className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <span className="text-[30px] font-semibold leading-none tracking-[-0.03em] sm:text-display-lg">
@@ -281,7 +281,7 @@ function DetailPage() {
 /** 桌面侧栏：9 个指数常驻，当前项高亮。 */
 function IndexRail({ rows, current }: { rows: OverviewRow[]; current: string }) {
   return (
-    <aside className="hidden w-[188px] shrink-0 lg:block">
+    <aside className="fixed left-[calc(50%-692px)] top-[65px] z-10 hidden w-[160px] min-[1400px]:block">
       <p className="mb-2 px-2 text-micro tracking-[0.12em] text-muted">{rows.length} 个指数</p>
       <div className="flex flex-col gap-0.5">
         {rows.map((row) => (
@@ -315,7 +315,7 @@ function MobileRail({ rows, current }: { rows: OverviewRow[]; current: string })
   }, [current])
 
   return (
-    <nav className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line min-[1400px]:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {rows.map((row) => (
         <Link
           key={row.id}

@@ -281,8 +281,15 @@ function DetailPage() {
 /** 桌面侧栏：9 个指数常驻，当前项高亮。 */
 function IndexRail({ rows, current }: { rows: OverviewRow[]; current: string }) {
   return (
-    <aside className="fixed left-[calc(50%-692px)] top-[65px] z-10 hidden w-[160px] min-[1400px]:block">
-      <p className="mb-2 px-2 text-micro tracking-[0.12em] text-muted">{rows.length} 个指数</p>
+    // 竖直居中：aside 撑满**内容区**（顶栏 49，与根节点的 h-[calc(100dvh-49px)] 同式），
+    // 再用 flex 居中整块。原先 top-[65px] 是钉在顶上的，九行只占 320px，剩下半屏空白
+    // 全堆在下面 —— 侧栏看起来「掉在页面上半截」，而不是与右侧内容同高。
+    <aside
+      aria-label="指数切换"
+      className="fixed left-[calc(50%-692px)] top-[49px] z-10 hidden h-[calc(100dvh-49px)] w-[160px] flex-col justify-center min-[1400px]:flex"
+    >
+      {/* 不加「N 个指数」那类小标：九行名字本身就是全部内容，标签只是又一个要读的元素。
+          读屏靠 aside 的 aria-label 拿到同样的信息。 */}
       <div className="flex flex-col gap-0.5">
         {rows.map((row) => (
           <Link

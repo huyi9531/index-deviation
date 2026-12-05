@@ -8,7 +8,6 @@
  */
 import { actionOf, type ActionKey } from './registry'
 import { actionBinding } from './stats'
-import type { EvidenceGrade } from './registry'
 import type { OverviewRow } from './types'
 
 /**
@@ -19,13 +18,6 @@ import type { OverviewRow } from './types'
  * 左栏只负责导航。
  */
 export type RailStatus = 'hit' | 'quiet'
-
-/** 触发证据的排序：站得住的在前，薄弱的随后。 */
-function gradeRank(grade: EvidenceGrade | null): number {
-  if (grade === 'robust' || grade === 'eraOnly') return 0
-  if (grade === 'fragile') return 1
-  return 2
-}
 
 /** 左栏 / 收件箱共用的状态点：只看阈值口径，不看分位。 */
 export function railStatus(row: OverviewRow): RailStatus {
@@ -43,8 +35,22 @@ export function levelOf(row: OverviewRow, key: ActionKey): number | null {
 }
 
 /**
- * 收件箱：已触发的在前（按证据级别、再按偏离深度），
- * 未触发的按「离最近一条下跌侧水位」的距离升序；没有水位的排最后。
+ * 收件箱：已触发的在上，按**越过水位多少 pp** 降序；未触发的在下，按**还差多少**
+ *（价格口径）升序；没有水位的垫底。
+ *
+ * ⚠️ 排序键必须是 `waterDepth()`，不是 dev —— 三条实测理由：
+ * ① **不能翻面**。用 |偏离度| 排会翻：2026-12-04 纳斯达克100 越过 0.48pp（已涨破
+ *    60 日水位），|dev| 只有 4.48，会被排到**根本没触发的**恒生指数（6.60）后面，
+ *    而这一页的全部结论就是「谁越线了」。
+ * ② **dev 与深度不保序**。depth = 水位 − dev，两个指数的水位不同：同日恒生科技
+ *    dev −27.63 / 水位 −20 → 深度 7.63；中证500 dev −19.49 / 水位 −10 → 深度 9.49。
+ *    按 dev 升序会把恒生科技排在前面，按深度则相反。
+ * ③ **跨指数不可比**。|dev| 10% 对恒生科技与对中证500 是完全不同的罕见程度
+ *    （dev200 的 p1–p99 跨度：恒生科技 72pp、中证500 113pp、标普500 39pp）。
+ *
+ * 证据级别（robust / eraOnly / fragile）**不再参与排序**，只作为行上的标记 ——
+ * fragile 的行照样按深度排，不会整段被压到后面。这是 2026-12 的口径变更，
+ * 与 `.smoke/check.mjs` 的排序断言、AGENTS 架构第 6 条同步。
  */
 export function inboxRows(rows: readonly OverviewRow[]): {
   hit: OverviewRow[]
@@ -52,10 +58,7 @@ export function inboxRows(rows: readonly OverviewRow[]): {
 } {
   const hit = rows
     .filter((r) => r.waterTriggered)
-    .sort(
-      (a, b) =>
-        gradeRank(a.triggerGrade) - gradeRank(b.triggerGrade) || hitDepth(a) - hitDepth(b),
-    )
+    .sort((a, b) => waterDepth(b) - waterDepth(a))
   const near = rows
     .filter((r) => !r.waterTriggered)
     .sort((a, b) => gapOrInfinity(a) - gapOrInfinity(b))
@@ -63,17 +66,79 @@ export function inboxRows(rows: readonly OverviewRow[]): {
 }
 
 /**
- * 触发行的「偏离深度」排序键：越深越靠前（升序排）。
+ * 越过标定水位多少 pp（**正 = 已越过，越大越深**）。
  *
- * 下跌侧越负越深；上涨侧越正越深，所以要翻号。旧实现直接用 `dev200` 升序，
- * 于是上涨触发永远排在同级下跌触发之后——一个 robust 的 +15% 会排在一个
- * -6% 后面，理由是「dev200 更负」，与「更深」的正负号恰相反。
+ * 下跌侧越负越深；上涨侧越正越深，所以要翻号 —— 旧实现直接用 `dev200` 升序，
+ * 于是上涨触发永远排在同级下跌触发之后（一个 robust 的 +15% 排在一个 −6% 后面），
+ * 理由是「dev200 更负」，与「更深」的正负号恰相反。
+ *
+ * 没有触发水位时返回 0（只用于排序兜底，页面不展示这个值）。
  */
-function hitDepth(row: OverviewRow): number {
+export function waterDepth(row: OverviewRow): number {
+  const r = readingOf(row)
+  if (r === null || r.level === null) return 0
+  return r.depth
+}
+
+/** 一行的「读数」：哪条水位、当前偏离度、越过多少。页面与排序共用这一处。 */
+export interface RowReading {
+  /** 60 / 200 日 */
+  ma: 60 | 200
+  side: 'down' | 'up'
+  /** 当前偏离度（%），与页面上的大数字逐字同源 */
+  dev: number
+  /** 该水位的阈值（%）；不该为 null —— 有读数就一定有一条水位 */
+  level: number | null
+  /** 越过多少 pp：正 = 已越过，负 = 还差多少 */
+  depth: number
+  /** 到该水位还需变动多少（**价格 %**，恒为正）；已越过时是「越过多少 %」 */
+  gapPct: number
+  triggered: boolean
+}
+
+/**
+ * 取一行的读数。
+ *
+ * 触发时读 `triggerLevel`（实际触发的那条），未触发时读 `nearestWater()`
+ *（四条水位里最近的一条）—— 两者都是既有口径，这里只做归纳，不重新判定。
+ */
+export function readingOf(row: OverviewRow): RowReading | null {
+  const devOf = (ma: 60 | 200) => (ma === 60 ? row.dev60 : row.dev200)
+
   const key = row.triggerLevel
-  if (!key) return 0
-  const dev = key === 'dev60' || key === 'up60' ? row.dev60 : row.dev200
-  return key === 'up60' || key === 'up200' ? -dev : dev
+  if (key) {
+    const level = levelOf(row, key)
+    if (level !== null) {
+      const side = triggerSideOfKey(key)
+      const ma: 60 | 200 = key === 'dev60' || key === 'up60' ? 60 : 200
+      const dev = devOf(ma)
+      const depth = side === 'down' ? level - dev : dev - level
+      return {
+        ma,
+        side,
+        dev,
+        level,
+        depth,
+        gapPct: Math.abs((Math.exp((level - dev) / 100) - 1) * 100),
+        triggered: true,
+      }
+    }
+  }
+
+  const near = nearestWater(row)
+  if (near === null) return null
+  const ma: 60 | 200 = near.key === 'dev60' ? 60 : 200
+  const dev = devOf(ma)
+  const depth = near.dir === 'down' ? near.level - dev : dev - near.level
+  return {
+    ma,
+    side: near.dir,
+    dev,
+    level: near.level,
+    depth,
+    gapPct: Math.abs((Math.exp((near.level - dev) / 100) - 1) * 100),
+    triggered: false,
+  }
 }
 
 /** 左栏顺序 = 收件箱顺序，让「今天」与列表讲同一个故事。 */

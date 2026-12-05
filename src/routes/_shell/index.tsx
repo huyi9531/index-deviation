@@ -1,6 +1,7 @@
 import { Link, createFileRoute, getRouteApi } from '@tanstack/react-router'
+import { DeviationAxis } from '~/components/DeviationAxis'
 import { fmtDate, fmtMonthDay, fmtPct } from '~/lib/format'
-import { inboxRows, fmtLevel, levelOf, nearestWater, triggerSideOfKey } from '~/lib/indices/view'
+import { fmtLevel, inboxRows, readingOf } from '~/lib/indices/view'
 import type { OverviewRow } from '~/lib/indices/types'
 
 export const Route = createFileRoute('/_shell/')({
@@ -10,7 +11,7 @@ export const Route = createFileRoute('/_shell/')({
       {
         name: 'description',
         content:
-          '每天先看这一屏：哪些指数已经进入标定的行动水位、哪几个还在接近。只看水位，不看分位。',
+          '每天先看这一屏：九个指数摊在同一条偏离度轴上，谁越过了标定水位一眼可见。只看水位，不看分位。',
       },
     ],
   }),
@@ -19,15 +20,8 @@ export const Route = createFileRoute('/_shell/')({
 
 const shell = getRouteApi('/_shell')
 
-/** 「最近 3 个」：再多就是「一切正常」的噪声，其余只给名单（仍然点得到）。 */
-const NEAR_SHOWN = 3
-
 /**
- * 非实时行的来源标签。
- *
- * 缓存（cached）用 fetchedAt：那确实是最近一次成功抓取的时刻。
- * 快照（snapshot）必须用 `date`（末根 K 线的日期）——`fetchedAt` 是「本次读快照」的
- * 时刻，不是数据生成的时刻（架构第 13 条）。
+ * 非实时行的来源标签（缓存用 fetchedAt，快照必须用末日 `date`，见架构第 13 条）。
  */
 function sourceTag(row: OverviewRow): string {
   return row.source === 'cached'
@@ -36,15 +30,18 @@ function sourceTag(row: OverviewRow): string {
 }
 
 /**
- * 首页 = 一屏。根节点按 `100dvh` 排高度，两张白卡用 flex 分配剩余空间：
- * 行高随「今天有事几个」自动伸缩，不再固定 72px —— 6 行时松、10 行时紧，
- * 页面本身不滚。这是「没有常数，只有函数」在布局上的用法。
+ * 首页 = 一屏。上半是**一条轴**（九个点摊开），下半是按越过水位排好序的列表。
+ *
+ * 两个视角各回答一个问题：
+ *   轴     —— 谁孤零零挂在最左边（相对位置，一次扫视）
+ *   列表   —— 今天先看哪一个（越过水线多少，与判定同源）
+ * 两者顺序**故意不一致**：轴按偏离度从左到右，列表按越过水位从上到下。列头写明
+ * 「按越过水位排序」，就是为了不让读者以为是排序出错。理由见 `view.ts` 的注释。
  */
 function TodayPage() {
   const { rows } = shell.useLoaderData()
   const { hit, near } = inboxRows(rows)
-  const top = near.slice(0, NEAR_SHOWN)
-  const rest = near.slice(NEAR_SHOWN)
+  const ordered = [...hit, ...near]
 
   return (
     <div className="mx-auto flex h-[calc(100dvh-49px)] w-full max-w-[1040px] flex-col px-5 pb-4 pt-4 sm:px-6 sm:pb-5 sm:pt-5">
@@ -58,101 +55,96 @@ function TodayPage() {
         )}
       </h1>
 
-      <div className="mt-4 flex min-h-0 flex-1 flex-col gap-3">
-        {hit.length > 0 ? (
-          <section
-            style={{ flex: `${hit.length} 1 0%` }}
-            className="flex min-h-0 flex-col overflow-hidden rounded-[14px] bg-surface shadow-card"
-          >
-            <div className="flex h-8 shrink-0 items-center justify-between border-b border-line px-4 text-micro uppercase tracking-[0.08em] text-muted">
-              <span>已到标定水位</span>
-              <span>当前偏离度</span>
-            </div>
-            <div className="grid min-h-0 flex-1" style={{ gridAutoRows: 'minmax(42px, 1fr)' }}>
-              {hit.map((row) => (
-                <TriggerRow key={row.id} row={row} />
-              ))}
-            </div>
-          </section>
-        ) : null}
+      <section className="mt-4 shrink-0 rounded-[14px] bg-surface px-4 pb-2 pt-4 shadow-card sm:px-5">
+        <DeviationAxis rows={rows} />
+      </section>
 
-        {top.length > 0 ? (
-          <section
-            style={{ flex: `${top.length} 1 0%` }}
-            className="flex min-h-0 flex-col overflow-hidden rounded-[14px] bg-surface shadow-card"
-          >
-            <div className="flex h-8 shrink-0 items-center justify-between border-b border-line px-4 text-micro uppercase tracking-[0.08em] text-muted">
-              <span>还没进入 · 最接近的 {top.length} 个</span>
-              <span>到最近一条水位</span>
-            </div>
-            <div className="grid min-h-0 flex-1" style={{ gridAutoRows: 'minmax(42px, 1fr)' }}>
-              {top.map((row) => (
-                <NearRow key={row.id} row={row} />
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        <div className="flex shrink-0 items-baseline justify-between gap-4 px-1 text-micro text-muted">
-          <p className="min-w-0">
-            {rest.length > 0 ? (
-              <>
-                其余 {rest.length} 个更远：
-                {rest.map((row, i) => (
-                  <span key={row.id}>
-                    {i > 0 ? <span className="mx-1 text-line-strong">·</span> : null}
-                    <Link
-                      to="/i/$indexId"
-                      params={{ indexId: row.id }}
-                      data-rest-name={row.name}
-                      className="hover:text-ink"
-                    >
-                      {row.name}
-                    </Link>
-                  </span>
-                ))}
-              </>
-            ) : null}
-          </p>
-          <Link to="/method" className="shrink-0 underline decoration-line hover:text-ink">
-            口径 · 不构成建议
-          </Link>
+      <section className="mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] bg-surface shadow-card">
+        <div className="flex h-8 shrink-0 items-center justify-between border-b border-line px-4 text-micro text-muted">
+          <span>按越过水位排序 · 已触发的在上</span>
+          <span>当前偏离度</span>
         </div>
+        <div
+          className="grid min-h-0 flex-1"
+          style={{ gridAutoRows: 'minmax(40px, 1fr)' }}
+        >
+          {ordered.map((row) => (
+            <ListRow key={row.id} row={row} />
+          ))}
+        </div>
+      </section>
+
+      <div className="mt-2 flex shrink-0 items-baseline justify-end gap-4 px-1 text-micro text-muted">
+        <Link to="/method" className="shrink-0 underline decoration-line hover:text-ink">
+          口径 · 不构成建议
+        </Link>
       </div>
     </div>
   )
 }
 
-/** 水位阈值带方向号：正数写 +4%，负数自带负号。 */
-function signedLevel(level: number | null, side: 'down' | 'up'): string {
-  if (level === null) return '—'
-  return `${side === 'up' ? '+' : ''}${fmtLevel(level)}%`
-}
-
-function TriggerRow({ row }: { row: OverviewRow }) {
-  const key = row.triggerLevel
-  const level = key ? levelOf(row, key) : null
-  const side = key ? triggerSideOfKey(key) : 'down'
-  const sideLabel = key === 'dev60' || key === 'up60' ? '60' : '200'
+/**
+ * 一行 = 名称 / 状态 / 距离 / 偏离度。
+ *
+ * 手机两行排（名称+偏离度在上，状态+距离在下），≥sm 一行排四列。
+ * 这一行的 `data-*` 是 `.smoke/check.mjs` 的判据：排序键、触发行数、名单覆盖
+ * 全靠它，不依赖 class 与文案。
+ */
+function ListRow({ row }: { row: OverviewRow }) {
+  const r = readingOf(row)
   const weak = row.triggerGrade === 'fragile'
-  const dev = key === 'dev60' || key === 'up60' ? row.dev60 : row.dev200
+  const triggered = r?.triggered ?? false
+
+  const status =
+    r === null
+      ? '无标定水位'
+      : r.triggered
+        ? `已${r.side === 'up' ? '涨破' : '跌破'} ${r.ma} 日 ${signed(r.level)}%`
+        : `距 ${r.ma} 日${r.side === 'up' ? '上涨侧' : ''}水位 ${signed(r.level)}%`
+
+  const distance =
+    r === null
+      ? null
+      : r.triggered
+        ? `越过 ${r.depth.toFixed(1)} pp`
+        : `还需${r.side === 'up' ? '涨' : '跌'} ${r.gapPct.toFixed(1)}%`
+
+  // 触发行额外挂 data-trigger-*：check.mjs 用它核对「触发行数 = /api actionable」
+  // 与排序。不触发时整组都不输出，否则会被相邻块的正则扫到。
+  const triggerAttrs: Record<string, string> =
+    triggered && r
+    ? {
+        'data-trigger-row': '',
+        'data-trigger-name': row.name,
+        'data-trigger-grade': row.triggerGrade ?? 'none',
+        // 必须是**实际触发的那条**，与 /api/all 的 flags[].key 逐字一致
+        'data-trigger-key': row.triggerLevel ?? '',
+        'data-trigger-side': r.side,
+        'data-trigger-dev': r.dev.toFixed(2),
+      }
+    : {}
 
   return (
     <Link
       to="/i/$indexId"
       params={{ indexId: row.id }}
-      // 哨兵：.smoke/check.mjs 用它核对「触发行数 = /api actionable」与排序。
-      data-trigger-row=""
-      data-trigger-name={row.name}
-      data-trigger-grade={row.triggerGrade ?? 'none'}
-      data-trigger-key={key ?? ''}
-      data-trigger-side={side}
-      data-trigger-dev={dev.toFixed(2)}
-      className="grid grid-cols-[minmax(0,1fr)_auto_14px] items-center gap-x-4 border-t border-line px-4 first:border-t-0 hover:bg-wash"
+      data-row-name={row.name}
+      data-row-depth={r === null ? '' : r.depth.toFixed(2)}
+      data-row-dev={r === null ? '' : r.dev.toFixed(2)}
+      data-row-triggered={triggered ? '1' : '0'}
+      {...triggerAttrs}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 border-t border-line px-4 py-1.5 first:border-t-0 hover:bg-wash sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-5 sm:items-center"
     >
-      <span className="min-w-0">
-        <b className="block truncate text-lead font-semibold tracking-[-0.015em]">{row.name}</b>
-        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-micro leading-[1.4] text-muted">
+      <span className="min-w-0 truncate text-body font-medium text-ink sm:text-lead sm:font-semibold">
+        {row.name}
+      </span>
+
+      <span className="num col-start-2 row-start-1 whitespace-nowrap text-right text-body text-ink sm:col-start-4 sm:row-start-1 sm:text-lead sm:font-medium">
+        {r === null ? '—' : fmtPct(r.dev)}
+      </span>
+
+      <span className="col-start-1 row-start-2 min-w-0 truncate text-micro text-muted sm:col-start-2 sm:row-start-1">
+        {triggered ? (
           <span
             data-water-trigger={row.triggerGrade ?? 'none'}
             className={`font-semibold ${weak ? 'text-amber' : 'text-steel'}`}
@@ -164,74 +156,23 @@ function TriggerRow({ row }: { row: OverviewRow }) {
           >
             {weak ? '证据薄弱' : '值得关注'}
           </span>
-          <span aria-hidden="true">·</span>
-          <span className="truncate">
-            已{side === 'up' ? '涨破' : '跌破'} {sideLabel} 日{' '}
-            <span className="num">{signedLevel(level, side)}</span>
-          </span>
-          {row.source !== 'live' ? (
-            <span className="font-medium text-amber">{sourceTag(row)}</span>
-          ) : null}
-        </span>
+        ) : null}
+        {triggered ? <span aria-hidden="true"> · </span> : null}
+        <span>{status}</span>
+        {row.source !== 'live' ? (
+          <span className="ml-1.5 font-medium text-amber">{sourceTag(row)}</span>
+        ) : null}
       </span>
 
-      <span className="text-right">
-        <span className="num block text-[26px] font-medium leading-none tracking-[-0.02em] text-ink">
-          {fmtPct(dev)}
-        </span>
-        <span className="mt-1 block text-micro leading-none text-muted">当前 · {sideLabel} 日</span>
-      </span>
-
-      <span aria-hidden="true" className="text-right text-title text-line-strong">
-        ›
+      <span className="col-start-2 row-start-2 whitespace-nowrap text-right text-micro text-muted sm:col-start-3 sm:row-start-1 sm:text-body">
+        {distance}
       </span>
     </Link>
   )
 }
 
-function NearRow({ row }: { row: OverviewRow }) {
-  const n = nearestWater(row)
-  const sideLabel = n?.key === 'dev60' ? '60' : '200'
-  return (
-    <Link
-      to="/i/$indexId"
-      params={{ indexId: row.id }}
-      data-near-row=""
-      data-near-name={row.name}
-      data-near-dir={n?.dir ?? ''}
-      data-near-gap={n ? n.gapPct.toFixed(2) : ''}
-      className="grid grid-cols-[minmax(0,1fr)_auto_14px] items-center gap-x-4 border-t border-line px-4 text-ink-2 first:border-t-0 hover:bg-wash"
-    >
-      <span className="min-w-0">
-        <span className="block truncate text-body font-medium">{row.name}</span>
-        <span className="mt-0.5 block truncate text-micro text-muted">
-          {n === null ? (
-            '无标定水位'
-          ) : (
-            <>
-              距 {sideLabel} 日{n.dir === 'up' ? '上涨侧' : ''}水位{' '}
-              <span className="num">
-                {n.dir === 'up' ? '+' : ''}
-                {fmtLevel(n.level)}%
-              </span>
-              {row.source !== 'live' ? (
-                <span className="ml-1.5 font-medium text-amber">{sourceTag(row)}</span>
-              ) : null}
-            </>
-          )}
-        </span>
-      </span>
-      <span className="whitespace-nowrap text-right">
-        {n === null ? null : (
-          <>
-            <span className="text-micro text-muted">{n.dir === 'up' ? '还需涨' : '还需跌'}</span>{' '}
-            <span className="num text-body text-ink">{n.gapPct.toFixed(1)}%</span>
-          </>
-        )}
-      </span>
-      <span aria-hidden="true" className="text-right text-title text-line-strong">
-        ›
-      </span>
-    </Link>
-  )
+/** 水位阈值带方向号：正数写 +4%，负数自带负号（与详情页同一口径）。 */
+function signed(level: number | null): string {
+  if (level === null) return '—'
+  return `${level > 0 ? '+' : ''}${fmtLevel(level)}`
 }

@@ -7,7 +7,7 @@
  *
  * 2026-12 极简改版后（B 档）本脚本只守三件事：
  *   ① 页面上该有的判定与数字（/api 同源，不另算一套）
- *   ② 首页只报「已触发 + 最近 3 个」，其余指数以名单出现（不许整页重复）
+ *   ② 首页 = 分布图 + 一张九行列表（按越过水位排序，九个指数全在）
  *   ③ 已删掉的页面 / 研究层不会悄悄回来（404 与负向断言）
  */
 const B = process.env.BASE ?? 'http://localhost:3000'
@@ -17,8 +17,7 @@ const checks = [
   [
     '/',
     [
-      // 10 个指数的名字都必须能点到：已触发的在列表里、最近 3 个在「还没进入」里、
-      // 其余在名单里。漏一个就是从首页无法到达。
+      // 九个指数的名字都必须能点到：全部在首页那张列表里。
       '标普500',
       '纳斯达克100',
       '沪深300',
@@ -167,135 +166,124 @@ for (const path of apiPaths) {
 }
 
 /**
- * 交叉断言（首页三层名单 + 收件箱排序）。
+ * 交叉断言（首页分布图 + 列表排序）。
  *
- * 契约（2026-12 极简版）：首页只报「已触发」与「最近 3 个还没进入」，
- * 其余指数以名单（`data-rest-name`）出现 —— 一行小字，不再铺满 10 行 × 2 个数字。
+ * 首页在 2026-12 改成「一屏两段」：上面一条偏离度轴（九个点摊开），下面一张
+ * 按**越过水位**排好序的列表。不再分「已触发 / 最近 3 个 / 其余名单」三层 ——
+ * 九个指数全在列表里，它就是到达每个详情页的唯一入口。
  *
- * 判据只看 data-* 属性，不依赖 class 与文案：
- *   已触发：按证据级别（站得住 → 薄弱）、同级别内按偏离深度（下跌越负、上涨越正）升序；
- *   还没进入：按**价格口径**距离（exp(threshold − value) − 1）升序，列前 3；
- *   名单：剩下的按同一距离顺序全部列出（有水位也有无水位者，一个都不能漏）。
+ * 判据只看 `data-*` 属性，不依赖 class 与文案：
+ *   ① 九个指数一个不漏（漏掉的那个从此在首页点不到）；
+ *   ② 已触发的在上、未触发的在下，两段不得穿插；
+ *   ③ 已触发的按 `depth = 阈值 − 偏离度`（上涨侧翻号）**降序**；
+ *   ④ 未触发的按价格口径距离**升序**；
+ *   ⑤ 行上的 `data-row-depth` 必须能由 `/api/all` 的 flags 独立算出来 ——
+ *      排序键与判定键同源，页面不许自己再算一套。
  */
 {
   const allJson = await (await fetch(`${B}/api/all`)).json()
   const html = await (await fetch(`${B}/`)).text()
-  const actionable = allJson.indices.filter((s) => s.actionable).length
+  const problems = []
 
-  const trigger = html
-    .split('data-trigger-row')
+  const rows = html
+    .split('data-row-name="')
     .slice(1)
     .map((chunk) => {
-      const head = chunk.slice(0, 800)
+      const name = chunk.slice(0, chunk.indexOf('"'))
+      const head = chunk.slice(0, 900)
       return {
-        name: /data-trigger-name="([^"]*)"/.exec(head)?.[1] ?? '',
-        grade: /data-trigger-grade="([^"]*)"/.exec(head)?.[1] ?? '',
+        name,
+        depth: Number(/data-row-depth="([^"]*)"/.exec(head)?.[1]),
+        dev: Number(/data-row-dev="([^"]*)"/.exec(head)?.[1]),
+        triggered: /data-row-triggered="1"/.exec(head) !== null,
         key: /data-trigger-key="([^"]*)"/.exec(head)?.[1] ?? '',
         side: /data-trigger-side="([^"]*)"/.exec(head)?.[1] ?? '',
-        dev: Number(/data-trigger-dev="([^"]*)"/.exec(head)?.[1]),
+        grade: /data-trigger-grade="([^"]*)"/.exec(head)?.[1] ?? '',
       }
     })
-    .filter((r) => r.grade)
 
-  const rank = (g) => (g === 'robust' || g === 'eraOnly' ? 0 : g === 'fragile' ? 1 : 2)
-  const depth = (r) => (r.side === 'up' ? -r.dev : r.dev)
-  const problems = []
-  if (trigger.length !== actionable) {
-    problems.push(`触发行 ${trigger.length} 条，接口 actionable ${actionable} 个`)
+  const byName = new Map(allJson.indices.map((s) => [s.name, s]))
+  const allNames = allJson.indices.map((s) => s.name)
+  const gotNames = rows.map((r) => r.name)
+
+  if (gotNames.length !== allNames.length || allNames.some((n) => !gotNames.includes(n))) {
+    problems.push(`列表应含全部 ${allNames.length} 个指数，页面是 [${gotNames.join('、')}]`)
   }
-  for (let i = 1; i < trigger.length; i++) {
-    if (rank(trigger[i].grade) < rank(trigger[i - 1].grade)) {
-      problems.push(`触发行未按证据级别排序：${trigger[i - 1].grade} → ${trigger[i].grade}`)
-      break
+
+  const actionable = allJson.indices.filter((s) => s.actionable)
+  const hitRows = rows.filter((r) => r.triggered)
+  if (hitRows.length !== actionable.length) {
+    problems.push(`触发行 ${hitRows.length} 条，接口 actionable ${actionable.length} 个`)
+  }
+
+  const firstQuiet = rows.findIndex((r) => !r.triggered)
+  if (firstQuiet >= 0 && rows.slice(firstQuiet).some((r) => r.triggered)) {
+    problems.push('已触发的行被排到了未触发的后面')
+  }
+
+  // 越过水位的 pp：下跌侧 = 阈值 − 偏离度，上涨侧 = 偏离度 − 阈值
+  const depthOf = (flag) =>
+    String(flag.key).startsWith('up') ? flag.value - flag.threshold : flag.threshold - flag.value
+  // 价格口径距离：由阈值与偏离度反解，与详情页 view.ts 的 gapPct 同一个式子
+  const gapOf = (flag) => Math.abs((Math.exp((flag.threshold - flag.value) / 100) - 1) * 100)
+  const usable = (s) => (s.flags ?? []).filter((f) => f.threshold !== null && f.threshold !== undefined)
+  const nearestFlag = (s) => {
+    let best = null
+    for (const f of usable(s)) if (!best || gapOf(f) < gapOf(best)) best = f
+    return best
+  }
+
+  for (const r of rows) {
+    const s = byName.get(r.name)
+    if (!s) {
+      problems.push(`页面上的「${r.name}」不在 /api/all 里`)
+      continue
     }
-    if (rank(trigger[i].grade) === rank(trigger[i - 1].grade) && depth(trigger[i]) < depth(trigger[i - 1])) {
+    if (r.triggered) {
+      const flag = usable(s).find((f) => f.key === r.key)
+      if (!flag) {
+        problems.push(`${r.name} 的 ${r.key} 不在 /api/all 的 flags 里`)
+        continue
+      }
+      if (!flag.triggered) problems.push(`${r.name} 的 ${r.key} 在接口里并未触发`)
+      if ((r.side === 'up') !== String(r.key).startsWith('up')) {
+        problems.push(`${r.name} 的 ${r.key} 方向标成了 ${r.side}`)
+      }
+      if (!Number.isFinite(r.dev) || Math.abs(flag.value - r.dev) > 0.02) {
+        problems.push(`${r.name} 页面写 dev=${r.dev}，接口是 ${flag.value}`)
+      }
+      const want = depthOf(flag)
+      if (!Number.isFinite(r.depth) || Math.abs(want - r.depth) > 0.02) {
+        problems.push(`${r.name} 越过水位写 ${r.depth}pp，按 flags（${flag.threshold} − ${flag.value}）应为 ${want.toFixed(2)}pp`)
+      }
+    } else {
+      const flag = nearestFlag(s)
+      if (!flag) continue // 一个水位都没有：页面写「无标定水位」，没有数字可比
+      const want = depthOf(flag)
+      if (!Number.isFinite(r.depth) || Math.abs(want - r.depth) > 0.02) {
+        problems.push(`${r.name} 还差写 ${r.depth}pp，按最近的 ${flag.key} 应为 ${want.toFixed(2)}pp`)
+      }
+    }
+  }
+
+  for (let i = 1; i < hitRows.length; i++) {
+    if (hitRows[i].depth > hitRows[i - 1].depth + 1e-9) {
       problems.push(
-        `同一证据级别内未按深度排序：${trigger[i - 1].key}=${trigger[i - 1].dev}（${trigger[i - 1].side}）→ ${trigger[i].key}=${trigger[i].dev}（${trigger[i].side}）`,
+        `触发行未按越过水位降序：${hitRows[i - 1].name} ${hitRows[i - 1].depth}pp → ${hitRows[i].name} ${hitRows[i].depth}pp`,
       )
       break
     }
   }
-  // 行上的键与值必须是 /api/all 里真实触发的那一条（防止页面自己又选一套）
-  const byName = new Map(allJson.indices.map((s) => [s.name, s]))
-  for (const t of trigger) {
-    const s = byName.get(t.name)
-    if (!s) {
-      problems.push(`页面上的「${t.name}」不在 /api/all 里`)
-      continue
-    }
-    const flag = s.flags?.find((f) => f.key === t.key)
-    if (!flag) {
-      problems.push(`${t.name} 的 ${t.key} 不在 /api/all 的 flags 里`)
-      continue
-    }
-    if (!flag.triggered) problems.push(`${t.name} 的 ${t.key} 在接口里并未触发`)
-    if (!Number.isFinite(t.dev) || Math.abs(flag.value - t.dev) > 0.02) {
-      problems.push(`${t.name} 页面写 dev=${t.dev}，接口是 ${flag.value}`)
-    }
-    if ((t.side === 'up') !== String(t.key).startsWith('up')) {
-      problems.push(`${t.name} 的 ${t.key} 方向标成了 ${t.side}`)
-    }
-  }
 
-  const near = html
-    .split('data-near-row')
-    .slice(1)
-    .map((chunk) => {
-      const head = chunk.slice(0, 800)
-      return {
-        name: /data-near-name="([^"]*)"/.exec(head)?.[1] ?? '',
-        dir: /data-near-dir="([^"]*)"/.exec(head)?.[1] ?? '',
-        gap: /data-near-gap="([^"]*)"/.exec(head)?.[1],
-      }
-    })
-    .filter((r) => r.name)
-
-  const rest = [...html.matchAll(/data-rest-name="([^"]*)"/g)].map((m) => m[1])
-  if (rest.length === 0 && html.includes('data-rest-row')) {
-    problems.push('名单容器在但名单为空')
-  }
-
-  // 距离用**价格口径**：从阈值的偏离度反解出「还需涨跌多少 %」，
-  // 与详情页同一个定义（exp(Δdev) − 1）。四条水位（下跌侧 + 上涨侧）一起比 ——
-  // 这是 `actionBinding()` 的规则，页面与浮窗共用同一份。
-  const bestOf = (s) => {
-    const cands = (s.flags ?? []).filter((f) => f.threshold !== null && f.threshold !== undefined)
-    let best = { gap: Number.POSITIVE_INFINITY, key: '', dir: 'down' }
-    for (const f of cands) {
-      const gap = Math.abs((Math.exp((f.threshold - f.value) / 100) - 1) * 100)
-      if (gap < best.gap) {
-        best = { gap, key: f.key, dir: String(f.key).startsWith('up') ? 'up' : 'down' }
-      }
-    }
-    return best
-  }
-  const expected = allJson.indices
-    .filter((s) => !s.actionable)
-    .map((s) => ({ name: s.name, ...bestOf(s) }))
-    .sort((a, b) => a.gap - b.gap)
-  const wantNear = expected.slice(0, 3)
-  const wantRest = expected.slice(3).map((r) => r.name)
-
-  if (near.map((r) => r.name).join('|') !== wantNear.map((r) => r.name).join('|')) {
-    problems.push(
-      `「还没进入」应只列最近 3 个 [${wantNear.map((r) => r.name).join('、')}]，页面显示 [${near.map((r) => r.name).join('、')}]`,
-    )
-  }
-  if (rest.join('|') !== wantRest.join('|')) {
-    problems.push(`其余名单应为 [${wantRest.join('、')}]，页面显示 [${rest.join('、')}]`)
-  }
-  // 数字也要对：页面显示的价格距离必须等于由 flags 反解出的值（容差 0.06，
-  // 因为页面按 toFixed(1) 渲染、API 的偏离度保留两位）。
-  for (const row of near) {
-    const want = wantNear.find((r) => r.name === row.name)
-    if (!want) continue
-    if (!want.key) continue // 无标定水位：页面写的是「无标定水位」，没有数字
-    const shown = Number(row.gap)
-    if (!Number.isFinite(shown) || Math.abs(shown - want.gap) > 0.06) {
-      problems.push(`${row.name} 显示还需涨跌 ${row.gap}%，按 flags 应为 ${want.gap.toFixed(2)}%`)
-    }
-    if (row.dir !== want.dir) {
-      problems.push(`${row.name} 的方向标成 ${row.dir}，按最近的 ${want.key} 应为 ${want.dir}`)
+  const quietRows = rows.slice(firstQuiet < 0 ? rows.length : firstQuiet)
+  for (let i = 1; i < quietRows.length; i++) {
+    const a = nearestFlag(byName.get(quietRows[i - 1].name) ?? {})
+    const b = nearestFlag(byName.get(quietRows[i].name) ?? {})
+    if (a && b && gapOf(b) < gapOf(a) - 1e-9) {
+      problems.push(
+        `未触发行未按「还差多少」升序：${quietRows[i - 1].name} ${gapOf(a).toFixed(2)}% → ${quietRows[i].name} ${gapOf(b).toFixed(2)}%`,
+      )
+      break
     }
   }
 
@@ -304,9 +292,9 @@ for (const path of apiPaths) {
   console.log(
     (ok ? 'OK  ' : 'FAIL') +
       '  ' +
-      '首页三层名单'.padEnd(14) +
+      '列表排序与覆盖'.padEnd(14) +
       (ok
-        ? ` ${trigger.length} 条触发（级别 → 深度）、最近 ${near.length} 条、名单 ${rest.length} 个`
+        ? ` ${rows.length} 个指数全在 · 触发 ${hitRows.length} 条（越过水位降序）· 未触发 ${quietRows.length} 条（还差升序）`
         : ' ' + problems.join('；')),
   )
 }

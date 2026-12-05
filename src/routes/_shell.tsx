@@ -1,9 +1,6 @@
-import { Link, Outlet, createFileRoute, useRouterState } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
+import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
 import { fmtDate, fmtDateTime } from '~/lib/format'
 import { getOverview } from '~/lib/indices/service'
-import { railRows, railStatus } from '~/lib/indices/view'
-import type { OverviewRow } from '~/lib/indices/types'
 
 export const Route = createFileRoute('/_shell')({
   loader: () => getOverview(),
@@ -14,18 +11,19 @@ export const Route = createFileRoute('/_shell')({
 const SHELL_W = 'mx-auto w-full max-w-[1040px] px-5 sm:px-6'
 
 /**
- * 外壳 = 顶栏 + 指数条 + 内容。
+ * 外壳 = 顶栏 + 内容。
  *
  * 2026-12 极简改版第二轮（A+C）：底色深一档、内容放进白卡，
  * 但**根容器居中**——上一版只限制了宽度没居中，1440 屏上右侧空 560px，
  * 读起来像「没画完」。顶栏与内容共用同一个 1040 容器，左缘严格对齐。
  *
- * 首页与详情页按 `100dvh` 排高度，目标是一屏不滚（见各页根节点）；
- * 口径页是阅读页，允许滚动。
+ * 指数切换从「全站横条」改成**详情页自己的侧栏**（桌面）/ 横条（移动）：
+ * 首页是收件箱，不需要导航；详情页是工作台，侧栏常驻更方便。
+ *
+ * 首页与详情页按 `100dvh` 排高度，目标是一屏不滚；口径页是阅读页，允许滚动。
  */
 function Shell() {
   const data = Route.useLoaderData()
-  const atHome = useRouterState({ select: (s) => s.location.pathname === '/' })
   const nonLive = data.rows.filter((r) => r.source !== 'live').length
 
   const lastDate = data.rows.length ? Math.max(...data.rows.map((r) => r.date)) : 0
@@ -43,7 +41,6 @@ function Shell() {
   const fetches = (fetchedRows.length ? fetchedRows : data.rows).map((r) => r.fetchedAt).sort()
   const latest = fetches.length ? fmtDateTime(fetches[fetches.length - 1]) : '—'
 
-  const ordered = railRows(data.rows)
   const freshHint = `最新一次抓取 ${latest}（北京时间）${nonLive ? ` · ${nonLive} 个指数不是实时数据` : ''}`
 
   return (
@@ -89,49 +86,9 @@ function Shell() {
         </div>
       </header>
 
-      {atHome ? null : <IndexBar rows={ordered} />}
-
       <main className="min-h-0 min-w-0 flex-1">
         <Outlet />
       </main>
     </div>
   )
-}
-
-/** 全站唯一的指数导航：10 个名字 + 状态点（钢蓝 = 已到水位）。 */
-function IndexBar({ rows }: { rows: OverviewRow[] }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname })
-  const activeId = pathname.startsWith('/i/') ? pathname.slice(3) : ''
-  const activeRef = useRef<HTMLAnchorElement | null>(null)
-
-  useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' })
-  }, [activeId])
-
-  return (
-    <nav className="sticky top-12 z-20 border-b border-line bg-canvas/90 backdrop-blur-md">
-      <div
-        className={`${SHELL_W} flex h-11 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`}
-      >
-        {rows.map((row) => (
-          <Link
-            key={row.id}
-            ref={row.id === activeId ? activeRef : undefined}
-            to="/i/$indexId"
-            params={{ indexId: row.id }}
-            activeProps={{ className: 'bg-surface text-ink shadow-[0_0_0_1px_var(--color-line)]' }}
-            className="flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-2 text-small text-ink-2 hover:bg-wash"
-          >
-            {row.name}
-            <StatusDot status={railStatus(row)} />
-          </Link>
-        ))}
-      </div>
-    </nav>
-  )
-}
-
-function StatusDot({ status }: { status: 'hit' | 'quiet' }) {
-  const cls = status === 'hit' ? 'bg-steel' : 'bg-[#cfcbc2]'
-  return <span aria-hidden="true" className={`h-[5px] w-[5px] shrink-0 rounded-full ${cls}`} />
 }

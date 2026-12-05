@@ -8,9 +8,9 @@
     ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo,
     Consolas, monospace;
 
-  /* 字号档位：**全站只用这八档**。2026-12 之前实测一页有 17 种字号（8 → 31px），
+  /* 字号档位：**全站只用这九档**。2026-12 之前实测一页有 17 种字号（8 → 31px），
      没有层级、只有局部手调；.smoke/a11y-text.mjs 现在把「每页 distinct > 8」当作失败。
-     新增页面时从这八档里选，不要再写 text-[13.5px] 这类一次性值。
+     新增页面时从这九档里选，不要再写 text-[13.5px] 这类一次性值。
      display(26) 是 2026-12 第二轮加的数字挡位：首页行内数字用它，
      比 kpi(22) 重，又不与 hero(30) 的标题撞车。 */
   --text-micro: 11px;
@@ -27,6 +27,8 @@
   --text-kpi--line-height: 1.2;
   --text-display: 26px;
   --text-display--line-height: 1.15;
+  --text-display-lg: 34px;
+  --text-display-lg--line-height: 1.1;
   --text-hero: 30px;
   --text-hero--line-height: 1.2;
 

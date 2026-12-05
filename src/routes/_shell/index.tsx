@@ -135,7 +135,13 @@ function ListRow({ row }: { row: OverviewRow }) {
       {...triggerAttrs}
       className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 border-t border-line px-4 py-1.5 first:border-t-0 hover:bg-wash sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-5 sm:items-center"
     >
-      <span className="min-w-0 truncate text-body font-medium text-ink sm:text-lead sm:font-semibold">
+      {/* 未触发的名称退成灰色：这一列扫下去，「今天有事」的那几个自然浮出来，
+          不必先读右边那串数字。色值仍走语义令牌（muted 在白卡上 5.4:1）。 */}
+      <span
+        className={`min-w-0 truncate text-body font-medium sm:text-lead sm:font-semibold ${
+          triggered ? 'text-ink' : 'text-muted'
+        }`}
+      >
         {row.name}
       </span>
 

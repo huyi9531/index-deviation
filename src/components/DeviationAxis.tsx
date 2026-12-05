@@ -167,7 +167,11 @@ export function DeviationAxis({
                 className="absolute left-0 -translate-x-1/2 whitespace-nowrap text-center leading-[1.35]"
                 style={top ? { bottom: plotH - (axisY - gap) } : { top: axisY + gap }}
               >
-                <b className="block whitespace-nowrap text-micro font-semibold text-ink sm:text-small">
+                <b
+                  className={`block whitespace-nowrap text-micro font-semibold sm:text-small ${
+                    r.triggered ? 'text-ink' : 'text-muted'
+                  }`}
+                >
                   {row.name}
                 </b>
               </div>

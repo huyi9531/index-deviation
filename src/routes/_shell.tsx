@@ -1,4 +1,5 @@
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
+import { Logo } from '~/components/logo'
 import { fmtDate, fmtDateTime } from '~/lib/format'
 import { getOverview } from '~/lib/indices/service'
 
@@ -48,18 +49,9 @@ function Shell() {
       <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-md">
         <div className={`${SHELL_W} flex h-12 items-center gap-3`}>
           <Link to="/" className="flex min-h-8 min-w-0 shrink-0 items-center gap-2">
-            <span className="grid h-5 w-5 place-items-center rounded-[6px] bg-ink">
-              <svg viewBox="0 0 32 32" className="h-3 w-3" aria-hidden="true" focusable="false">
-                <path
-                  d="M4 23l7-9 5 5 7-11"
-                  fill="none"
-                  stroke="#fcfbf8"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
+            {/* 与桌面浮窗的 exe 同一个标记（温度计）。自带深色圆角底，
+                所以外面不要再套 bg-ink / rounded。 */}
+            <Logo className="h-5 w-5" />
             <b className="whitespace-nowrap text-small font-semibold tracking-[-0.01em] sm:text-body">
               指数偏离度
             </b>

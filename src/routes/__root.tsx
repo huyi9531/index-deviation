@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-router'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { LOGO_DATA_URI } from '~/components/logo'
 import { INDICES, MARKET_LABEL } from '~/lib/indices/registry'
 import appCss from '~/styles/app.css?url'
 
@@ -29,14 +30,8 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
-      {
-        rel: 'icon',
-        href:
-          'data:image/svg+xml,' +
-          encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#17181a"/><path d="M5 21l6-7 5 4 6-9" fill="none" stroke="#fcfbf8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="22" cy="9" r="2.6" fill="#a35a1c"/></svg>',
-          ),
-      },
+      // favicon 与顶栏共用 components/logo.tsx 的同一份标记（温度计）
+      { rel: 'icon', href: LOGO_DATA_URI },
     ],
   }),
   errorComponent: RootError,
